@@ -242,7 +242,11 @@ export async function rankChat(token) {
 }
 
 /** Main chat handler with circuit breaker. `twoPhase` returns results first and the model's picks via rankChat. */
-export async function handleChat(message, history = [], { twoPhase = false } = {}) {
+export async function handleChat(
+  message,
+  history = [],
+  { twoPhase = false, preferences = [] } = {}
+) {
   try {
     if (!message) throw new Error("Empty message received");
 
@@ -273,7 +277,7 @@ export async function handleChat(message, history = [], { twoPhase = false } = {
       message,
       history,
       searchAi,
-      twoPhase ? { store: rankStore, sale } : { sale }
+      twoPhase ? { store: rankStore, sale, preferences } : { sale, preferences }
     );
     recordSuccess();
     return {

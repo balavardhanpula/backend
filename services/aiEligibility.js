@@ -111,6 +111,8 @@ export function enforceLimits(intent, message, brands) {
 }
 
 export function selectVariant(product, intent, sale, sku) {
+  if (intent.productType && product.keySpecs?.productType !== intent.productType) return null;
+  if (intent.bluetooth && !/^Bluetooth/i.test(product.keySpecs?.connectivity || "")) return null;
   const terms = saleFor(product, sale);
   let best;
   for (const v of product.variants) {
@@ -138,7 +140,14 @@ export function selectVariant(product, intent, sale, sku) {
           .includes(intent.color))
     )
       continue;
-    if (!best || price < best.price) best = { ...v, price, keySpecs: specs };
+    if (!best || price < best.price)
+      best = {
+        ...v,
+        price,
+        keySpecs: specs,
+        saleSaving: v.price - price,
+        primePrice: salePrice(v, terms, true),
+      };
   }
   if (!best) return null;
   return {

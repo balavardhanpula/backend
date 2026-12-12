@@ -511,6 +511,105 @@ describe("chatTurn", () => {
     expect(laptop.structured.search.category).toBe("laptops");
   });
 
+  it("shows the actual upgrade price and relative pros, value and budget for two variants", async () => {
+    await CatalogProduct.updateOne(
+      { slug: "budget-phone" },
+      { $set: { keySpecs: { ramGB: 8, batteryMah: 6000 } } }
+    );
+    await CatalogProduct.updateOne(
+      { slug: "galaxy-gaming" },
+      { $set: { keySpecs: { ramGB: 12, batteryMah: 5000 } } }
+    );
+    const result = await chatTurn(
+      "gaming phone under 40k",
+      [],
+      ai({ query: "gaming phone" }, { rankedIndexes: [1, 2] })
+    );
+    expect(result.products[0].advice.badges).toContain("Best overall");
+    const cheap = result.products.find((p) => p.price === 9000);
+    expect(cheap.advice.badges).toEqual(expect.arrayContaining(["Budget pick", "Best value"]));
+    expect(cheap.advice.tradeoffs.join(" ")).toContain("RAM 8 GB vs 12 GB");
+    const next = await chatTurn("Is it worth the extra 5000?", remember(result), {});
+    expect(next.structured.response.points.join(" ")).toContain("₹26,000 more");
+    expect(next.structured.response.points.join(" ")).toContain("12 GB RAM");
+  });
+
+  it("summarises conflicting verified reviews, excludes hidden ones and does not forward raw comments", async () => {
+    const { default: Review } = await import("../models/CatalogReview.js");
+    const product = await CatalogProduct.findOne({ slug: "budget-phone" });
+    const id = () => new CatalogProduct()._id;
+    await Review.insertMany(
+      [5, 1, 2, 5].map((stars, i) => ({
+        productId: product._id,
+        slug: product.slug,
+        orderId: id(),
+        userId: id(),
+        displayName: "Private name",
+        stars,
+        body: "Battery discussion with private text",
+        status: i === 3 ? "hidden" : "published",
+      }))
+    );
+    const fake = ai({ query: "phone" }, { rankedIndexes: [1], reviewTopics: { 1: "made up" } });
+    const result = await chatTurn("phone under 10000", [], fake);
+    const summary = result.products[0].advice.review;
+    expect(summary).toContain("3 verified reviews");
+    expect(summary).toContain("3 mention battery (1 high, 2 low)");
+    expect(summary).not.toContain("made up");
+    const prompt = fake.answer.mock.calls[0][0];
+    expect(prompt).toContain("verifiedReviews");
+    expect(prompt).not.toMatch(/private text|Private name/i);
+    await Review.deleteMany({ stars: { $lt: 5 } });
+    const sparse = await chatTurn("reviews of the first one", remember(result), {});
+    expect(sparse.products[0].advice.review).toContain("Too few reviews");
+  });
+
+  it("finds similar and cheaper alternatives to one specific card and respects its constraints", async () => {
+    const fake = ai({ query: "phone" }, null);
+    const initial = await chatTurn("phone under 40k", [], fake);
+    const n = initial.products.findIndex((c) => c.price === 35000) + 1;
+    for (const request of ["similar to #" + n, "cheaper than #" + n]) {
+      const res = await chatTurn(request, remember(initial), fake);
+      expect(res.products.map((c) => c.slug)).toEqual(["budget-phone"]);
+    }
+  });
+
+  it("offers only confirmed Bluetooth accessories for an available device", async () => {
+    const fake = ai({ query: "phone" }, null);
+    const first = await chatTurn("phone under 10k", [], fake);
+    const history = remember(first);
+    expect(
+      (await chatTurn("accessories for the first one", history, fake)).structured.outcome
+    ).toBe("clarify");
+    await CatalogProduct.updateOne(
+      { slug: "budget-phone" },
+      { $set: { specs: { Connectivity: { bluetooth: "Bluetooth 5.3" } } } }
+    );
+    await CatalogProduct.insertMany(
+      ["Bluetooth", "USB"].map((c, i) =>
+        doc("audio-" + i, { category: "audio", title: "headphones", keySpecs: { connectivity: c } })
+      )
+    );
+    const next = await chatTurn("accessories for the first one", history, fake);
+    expect(next.products.map((c) => c.slug)).toEqual(["audio-0"]);
+    expect(next.structured.response.points.join(" ")).toMatch(/Bluetooth/);
+  });
+
+  it("applies browsing hints only to eligible results and separates conditional Prime pricing", async () => {
+    const fake = ai({ query: "phone" }, { rankedIndexes: [1] });
+    const preferences = [{ brand: "Apple", category: "mobiles" }];
+    const picked = await chatTurn("phone", [], fake, { preferences });
+    expect(picked.products[0].brand).toBe("Apple");
+    expect(picked.products[0].advice.benefits).toContain("Brand you recently viewed");
+    const sale = {
+      categories: [{ category: "mobiles", discountPercent: 70, primeDiscountPercent: 80 }],
+    };
+    const res = await chatTurn("Redmi phone under 10k", [], fake, { sale, preferences });
+    expect(res.products[0].price).toBe(7500);
+    expect(res.products[0].advice.sale).toContain("₹1,500");
+    expect(res.products[0].advice.prime).toContain("₹5,000");
+    expect((await chatTurn("Redmi phone under 6k", [], fake, { sale })).products).toEqual([]);
+  });
   it("answers in two phases: diversified results first, model picks with the token", async () => {
     const saved = new Map();
     const store = {

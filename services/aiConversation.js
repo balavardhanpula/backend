@@ -38,9 +38,9 @@ export function readContext(history, sanitize) {
   const s = turn.search;
   const intent = sanitize(s, s.query.slice(0, 200));
   if (s.category === "fashion") intent.category = "fashion";
-  for (const k of ["size", "color", "preferredBrand", "audioType"])
+  for (const k of ["size", "color", "preferredBrand", "audioType", "productType"])
     if (typeof s[k] === "string") intent[k] = s[k].slice(0, 50);
-  for (const k of ["shoes", "anc", "wirelessCharging", "approximate"])
+  for (const k of ["shoes", "anc", "wirelessCharging", "approximate", "bluetooth"])
     if (s[k] === true) intent[k] = true;
   if (Number.isInteger(s.storageGB) && s.storageGB > 0) intent.storageGB = s.storageGB;
   if (s.maxPrice === 0) intent.maxPrice = 0;
@@ -93,6 +93,7 @@ export function planTurn(message, context) {
     };
   if (
     previous &&
+    !/\b(accessories|accessory|pair with|goes with)\b/i.test(message) &&
     ((topic && previous.category && topic !== previous.category.split("-")[0]) ||
       /\b(?:start over|new search|forget (?:that|those|it)|switch to)\b/i.test(message))
   )
@@ -157,8 +158,36 @@ export function planTurn(message, context) {
     !metric
   )
     return {};
-  const cheaper = /\bcheaper\b/i.test(message) && !chooser && !compare;
-  if (cheaper && previous && context.refs.length) return { cheaper: true };
+  // Product-relative searches act on the displayed order, including individual SKUs.
+  if (context?.refs.length) {
+    const accessories = /\b(accessories|accessory|pair with|goes with)\b/i.test(message);
+    const similar = /\b(similar|alternatives?|more like)\b/i.test(message);
+    const cheaperRequest =
+      /\bcheaper\b/i.test(message) && !/\b(which|compare|vs|versus)\b/i.test(message);
+    const tradeoff = /\b(worth|extra|trade.?offs?|pros and cons|upgrade|reviews?)\b/i.test(message);
+    if (accessories || similar || cheaperRequest || tradeoff) {
+      if (positions.some((n) => !n || n > context.refs.length))
+        return { reply: clarify("Which of the displayed options do you mean?") };
+      const refs = positions.length ? positions.map((n) => context.refs[n - 1]) : context.refs;
+      if (accessories && refs.length !== 1)
+        return {
+          reply: clarify(
+            "Which product do you want accessories for? Try “accessories for the first one”."
+          ),
+        };
+      if (accessories) return { accessory: refs[0] };
+      if (refs.length !== 2 && /\b(worth|extra|upgrade)\b/i.test(message))
+        return {
+          reply: clarify(
+            "Which two options should I compare? For example, ask if the second is worth the extra cost over the first."
+          ),
+        };
+      if (cheaperRequest) return { cheaper: true, source: refs };
+      if (similar) return { similar: true, source: refs };
+      return { selected: refs };
+    }
+  }
+
   if (
     previous &&
     !positions.length &&

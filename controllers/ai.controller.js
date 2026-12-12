@@ -31,6 +31,14 @@ export const chat = async (req, res) => {
     // twoPhase: results come back right after the search, the model's picks via POST /api/ai/chat/rank
     const response = await handleChat(message.trim(), history.slice(-10), {
       twoPhase: req.body.twoPhase === true,
+      ...(Array.isArray(req.body.preferences)
+        ? {
+            preferences: req.body.preferences
+              .slice(0, 4)
+              .filter((p) => typeof p?.brand === "string" && typeof p.category === "string")
+              .map((p) => ({ brand: p.brand.slice(0, 50), category: p.category.slice(0, 50) })),
+          }
+        : {}),
     });
 
     // 4. Return Result
