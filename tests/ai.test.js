@@ -206,3 +206,82 @@ describe("AI: POST /api/ai/compare", () => {
     expect(res.statusCode).toBe(404);
   });
 });
+
+describe("AI: POST /api/ai/chat/selection", () => {
+  const route = "/api/ai/chat/selection";
+  const load = async () => {
+    const { default: Product } = await import("../models/CatalogProduct.js");
+    return Product.create({
+      title: "Test phone",
+      slug: "test-phone",
+      brand: "Brand",
+      category: "mobiles",
+      status: "active",
+      inStock: true,
+      priceRange: { min: 10000, max: 16000 },
+      variants: [
+        {
+          sku: "base",
+          price: 10000,
+          mrp: 12000,
+          stock: 3,
+          isDefault: true,
+          options: { Storage: "128GB" },
+          keySpecs: { storageGB: 128 },
+        },
+        {
+          sku: "plus",
+          price: 16000,
+          mrp: 18000,
+          stock: 1,
+          options: { Storage: "256GB" },
+          keySpecs: { storageGB: 256 },
+        },
+        { sku: "empty", price: 13000, mrp: 14000, stock: 0 },
+        { sku: "unavailable", price: 13000, mrp: 14000, stock: 5, keySpecs: { available: false } },
+      ],
+    });
+  };
+  it("returns exact SKU options and ordered comparisons using catalog prices", async () => {
+    await load();
+    const res = await request(app)
+      .post(route)
+      .send({
+        items: [{ slug: "test-phone", sku: "plus", price: 1 }, { slug: "test-phone" }],
+        question: "storage",
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.products.map((p) => p.price)).toEqual([16000, 10000]);
+    expect(res.body.products[0].choices.map((c) => c.sku)).toEqual(["base", "plus"]);
+    expect(res.body.structured.comparison.rows.find((r) => r.label === "Storage").values).toEqual([
+      "256 GB",
+      "128 GB",
+    ]);
+    expect(handleChatMock).not.toHaveBeenCalled();
+  });
+  it("refuses unavailable selections and archived products without silently changing SKU", async () => {
+    const product = await load();
+    for (const sku of ["empty", "unavailable", "unknown"]) {
+      expect(
+        (
+          await request(app)
+            .post(route)
+            .send({ items: [{ slug: "test-phone", sku }] })
+        ).status
+      ).toBe(409);
+    }
+    product.status = "archived";
+    await product.save();
+    expect(
+      (
+        await request(app)
+          .post(route)
+          .send({ items: [{ slug: "test-phone" }] })
+      ).status
+    ).toBe(409);
+  });
+  it("validates selection count and types", async () => {
+    for (const items of [[], [{ slug: 1 }], Array(5).fill({ slug: "abc" })])
+      expect((await request(app).post(route).send({ items })).status).toBe(400);
+  });
+});

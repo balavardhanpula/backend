@@ -1,3 +1,5 @@
+import { resolveSelection } from "../services/aiSelection.js";
+import { getActiveSale } from "./sale.controller.js";
 import { handleChat, rankChat, parseSearchQuery } from "../services/ai.service.js";
 import { CATEGORY_GROUPS } from "../services/catalog.service.js";
 
@@ -97,3 +99,34 @@ export const parseSearch = async (req, res) => {
     });
   }
 };
+
+export async function chatSelection(req, res) {
+  const { items, question = "" } = req.body || {};
+  if (
+    !Array.isArray(items) ||
+    items.length < 1 ||
+    items.length > 4 ||
+    typeof question !== "string" ||
+    items.some(
+      (i) =>
+        typeof i?.slug !== "string" ||
+        !i.slug ||
+        i.slug.length > 200 ||
+        (i.sku !== undefined && (typeof i.sku !== "string" || !i.sku || i.sku.length > 150))
+    )
+  ) {
+    return res.status(400).json({ message: "Choose one to four valid products." });
+  }
+  try {
+    const result = await resolveSelection(items, question.slice(0, 500), await getActiveSale());
+    if (!result)
+      return res
+        .status(409)
+        .json({ message: "A selected variant is unavailable. Please choose another option." });
+    return res.json(result);
+  } catch {
+    return res
+      .status(503)
+      .json({ message: "Could not verify current product details. Try again." });
+  }
+}

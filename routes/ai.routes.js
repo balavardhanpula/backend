@@ -13,6 +13,7 @@ router.post("/chat", optionalAuth, aiChatLimiter, aiController.chat);
 
 // Phase two of a two-phase answer (model picks + reasons)
 router.post("/chat/rank", aiChatLimiter, aiController.rankChatTurn);
+router.post("/chat/selection", aiChatLimiter, aiController.chatSelection);
 
 // Natural language search -> structured filters, rate limited
 router.post("/parse-search", aiChatLimiter, aiController.parseSearch);
