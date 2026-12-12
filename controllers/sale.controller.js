@@ -8,7 +8,9 @@ export const getActiveSale = async () => {
   try {
     const cached = await redis.get(SALE_CACHE_KEY);
     if (cached !== null) {
-      return cached === "null" ? null : JSON.parse(cached);
+      const sale = JSON.parse(cached);
+      if (!sale || !sale.endDate || new Date(sale.endDate).getTime() >= Date.now()) return sale;
+      // A cached sale may expire while Ask VKart is ranking its candidates.
     }
   } catch (err) {
     console.warn("Redis sale cache read error:", err.message);

@@ -104,11 +104,16 @@ export async function runImport({
         stats.embedded++;
         await sleep(embed.delay ?? BATCH_DELAY);
       }
-      await CatalogProduct.updateOne(
-        { slug: doc.slug },
-        { $set: update },
-        { upsert: true, runValidators: true }
-      );
+      const write = { $set: update };
+      if (needsEmbed) write.$unset = { embeddingPending: 1 };
+      else if (prev?.searchText !== searchText) {
+        write.$unset = { embedding: 1, embeddingUpdatedAt: 1 };
+        update.embeddingPending = true;
+      }
+      await CatalogProduct.updateOne({ slug: doc.slug }, write, {
+        upsert: true,
+        runValidators: true,
+      });
       stats[prev ? "updated" : "created"]++;
     } catch (err) {
       stats.failed++;

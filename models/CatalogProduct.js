@@ -59,6 +59,7 @@ const catalogProductSchema = new Schema(
     searchText: String,
     embedding: { type: [Number], select: false },
     embeddingUpdatedAt: Date,
+    embeddingPending: Boolean,
     contentHash: String,
 
     source: { type: Schema.Types.Mixed, default: {} },

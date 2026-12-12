@@ -79,9 +79,53 @@ describe("runImport", () => {
     expect((await CatalogProduct.findOne({ slug: sample[1].doc.slug })).status).toBe("active");
   });
 
+  it("invalidates old vectors for a changed import without an embedder", async () => {
+    const [entry] = sample;
+    await runImport({ entries: [entry], embed: fakeEmbed });
+    await runImport({ entries: [{ ...entry, doc: { ...entry.doc, title: "New title" } }] });
+    const saved = await CatalogProduct.findOne({}).select("+embedding").lean();
+    expect(saved.embedding).toBeUndefined();
+    expect(saved.embeddingPending).toBe(true);
+    expect(saved.embeddingUpdatedAt).toBeUndefined();
+  });
   it("writes nothing on a dry run", async () => {
     const stats = await runImport({ entries: sample, dryRun: true, log: jest.fn() });
     expect(stats.created).toBe(5);
     expect(await CatalogProduct.countDocuments()).toBe(0);
+  });
+});
+
+describe("catalog embedding refresh", () => {
+  it("invalidates stale vectors, retries failure, ignores stale responses and skips unchanged text", async () => {
+    const { invalidateEmbedding, refreshEmbeddings } = await import(
+      "../services/catalog.embeddings.js"
+    );
+    const entries = [loadProducts()[0]];
+    const embed = Object.assign(
+      jest.fn(async () => Array(768).fill(0.1)),
+      { delay: 0 }
+    );
+    await runImport({ entries, embed });
+    const product = await CatalogProduct.findOne({}, { embedding: 0 });
+    product.variants.forEach((v) => {
+      v.price -= 10;
+    });
+    invalidateEmbedding(product);
+    await product.save();
+    const saved = await CatalogProduct.findById(product._id).select("+embedding").lean();
+    expect(saved.embedding).toBeUndefined();
+    expect(saved.embeddingPending).toBe(true);
+    await refreshEmbeddings(async () => {
+      throw new Error("quota");
+    });
+    await refreshEmbeddings(async () => {
+      await CatalogProduct.updateOne({ _id: product._id }, { $set: { searchText: "newer text" } });
+      return Array(768).fill(0.3);
+    });
+    expect((await CatalogProduct.findById(product._id)).embeddingPending).toBe(true);
+    await refreshEmbeddings(embed);
+    await refreshEmbeddings(embed);
+    expect(embed).toHaveBeenCalledTimes(2);
+    expect(embed).toHaveBeenLastCalledWith("newer text", "RETRIEVAL_DOCUMENT");
   });
 });

@@ -74,7 +74,7 @@ const FALLBACK_RESPONSE = {
   products: [],
 };
 
-async function embedText(text, taskType) {
+export async function embedText(text, taskType) {
   const payload = {
     content: { parts: [{ text: String(text || "").trim() }] },
     ...(taskType ? { taskType } : {}),
@@ -211,6 +211,7 @@ async function jsonCall(prompt, label, timeoutMs) {
 }
 
 const searchAi = {
+  getSale: getActiveSale,
   intent: (prompt) => jsonCall(prompt, "intent"),
   answer: (prompt, opts = {}) => jsonCall(prompt, "answer", opts.timeoutMs),
   embed: (text) => withTimeout(embedText(text, "RETRIEVAL_QUERY"), SEARCH_TIMEOUT_MS),

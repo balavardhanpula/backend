@@ -1,3 +1,4 @@
+import { invalidateEmbedding } from "./catalog.embeddings.js";
 import CatalogProduct from "../models/CatalogProduct.js";
 import { notifyVariantChange } from "./alerts.service.js";
 import {
@@ -220,6 +221,7 @@ export async function updateVariant(id, sku, { price, mrp, stock }) {
   const prices = p.variants.map((x) => x.price);
   p.priceRange = { min: Math.min(...prices), max: Math.max(...prices) };
   p.inStock = p.variants.some((x) => (x.stock || 0) > 0);
+  if (v.price !== before.price) invalidateEmbedding(p);
   await p.save();
   // Shoppers watching this variant hear about a lower price or a restock; a failure here must not undo the edit
   await notifyVariantChange(p._id, sku, before, { price: v.price, stock: v.stock || 0 }).catch(

@@ -2,6 +2,7 @@ import { jest } from "@jest/globals";
 
 const {
   sanitizeIntent,
+  answerPrompt,
   buildFilters,
   rrfFuse,
   applyRanking,
@@ -20,6 +21,7 @@ const doc = (slug, extra = {}) => ({
   category: "mobiles",
   categoryPath: ["electronics", "mobiles"],
   status: "draft",
+  keySpecs: { batteryMah: 5000 },
   media: {
     groupBy: "Color",
     groups: { Black: [{ key: `mobiles/${slug}/black-1`, alt: slug }] },
@@ -29,7 +31,7 @@ const doc = (slug, extra = {}) => ({
     {
       sku: `${slug}-1`,
       options: { Color: "Black" },
-      price: 20000,
+      price: extra.priceRange?.min ?? 20000,
       mrp: 25000,
       stock: 5,
       isDefault: true,
@@ -40,7 +42,24 @@ const doc = (slug, extra = {}) => ({
   ...extra,
 });
 
+const { enforceLimits } = await import("../services/aiEligibility.js");
 describe("aiSearch helpers", () => {
+  it("distinguishes catalog brand names from ordinary search terms", () => {
+    const brands = ["Noise", "Red Tape", "Samsung"];
+    expect(enforceLimits({}, "noise cancelling earbuds", brands).brand).toBeFalsy();
+    expect(enforceLimits({}, "Noise earbuds", brands).brand).toBe("Noise");
+    expect(enforceLimits({}, "red tape shoes", brands).color).toBeUndefined();
+    expect(enforceLimits({}, "prefer Samsung", brands)).toMatchObject({
+      brand: null,
+      preferredBrand: "Samsung",
+    });
+    expect(enforceLimits({}, "under 1 kg", brands).maxPrice).toBeUndefined();
+  });
+  it("keeps the constraints on a declined suggestion without searching again", async () => {
+    const result = await chatTurn("no thanks", [{ role: "user", content: "phones under 10k" }], {});
+    expect(result.products).toEqual([]);
+    expect(result.structured.response.summary).toMatch(/unchanged/);
+  });
   it("sanitizes the intent the model returns", () => {
     const intent = sanitizeIntent(
       {
@@ -82,13 +101,12 @@ describe("aiSearch helpers", () => {
       inStock: true,
       "priceRange.min": { $lte: 3000 },
     });
-    expect(f.post).toEqual({ "keySpecs.gender": "Women" });
+    expect(f.post).toMatchObject({ "keySpecs.gender": "Women" });
     expect(buildFilters({ category: "appliances" }).pre.category).toEqual({
       $in: ["refrigerators", "washing-machines", "air-conditioners"],
     });
-    expect(
-      buildFilters({ category: "mobiles", minBatteryMah: 5000, is5G: true }).pre
-    ).toMatchObject({ "keySpecs.batteryMah": { $gte: 5000 }, "keySpecs.is5G": true });
+    // Variant-specific specs are evaluated after retrieval.
+    expect(buildFilters({ minRamGB: 12 }).pre).not.toHaveProperty("keySpecs.ramGB");
   });
 
   it("fuses ranked lists with RRF", () => {
@@ -110,7 +128,7 @@ describe("aiSearch helpers", () => {
       reasons: { 3: "best battery" },
     });
     expect(ok.items.map((i) => i.doc.slug)).toEqual(["p3", "p1"]);
-    expect(ok.items[0].reason).toBe("best battery");
+    expect(ok.items[0].reason).toBeUndefined();
     const bad = applyRanking(list, { rankedIndexes: "nope" });
     expect(bad.reranked).toBe(false);
     expect(bad.items).toHaveLength(MAX_RESULTS);
@@ -188,21 +206,21 @@ describe("chatTurn", () => {
       sku: "galaxy-gaming-1",
       price: 35000,
       stock: 1,
-      reason: "Fits the budget",
+      reason: "Battery (mAh): 5000",
     });
     expect(res.products[0].thumbnail).toMatch(/black-1-md\.webp$/);
-    expect(res.structured.response.summary).toBe("One good pick.");
+    expect(res.structured.response.summary).toMatch(/is ₹/);
     expect(fake.answer).toHaveBeenCalledTimes(1);
   });
 
-  it("relaxes filters when nothing matches and says so", async () => {
+  it("keeps all constraints and asks before changing a budget", async () => {
     const fake = ai(
       { query: "gaming phone", category: "mobiles", maxPrice: 1000 },
       { rankedIndexes: [1], response: { summary: "Closest." } }
     );
     const res = await chatTurn("gaming phone under 1000", [], fake);
-    expect(res.products[0].slug).toBe("galaxy-gaming");
-    expect(res.structured.response.summary).toMatch(/closest options/);
+    expect(res.products).toEqual([]);
+    expect(res.structured.response.points.join(" ")).toMatch(/change your budget/);
   });
 
   it("still answers when the model calls fail", async () => {
@@ -232,6 +250,149 @@ describe("chatTurn", () => {
     expect(res.products[0].slug).toBe("galaxy-gaming");
   });
 
+  it.each([
+    ["under ₹9,000", 0],
+    ["up to ₹9,000", 1],
+    ["below 9k", 0],
+    ["within 9k", 1],
+    ["around 10k", 1],
+    ["above 90k", 0],
+    ["under 1 lakh", 3],
+    ["minimum 12 GB RAM", 0],
+    ["under 9k with 5G", 0],
+    ["Samsung only under 20k", 0],
+    ["prefer Samsung under 20k", 1],
+    ["between 10k and 40k", 1],
+  ])("enforces %s even when intent fails", async (limit, count) => {
+    const fake = ai({}, null);
+    fake.intent.mockRejectedValue(new Error("timeout"));
+    const result = await chatTurn("phone " + limit, [], fake);
+    expect(result.products).toHaveLength(count);
+  });
+
+  it("filters the real catalog by product type when Gemini is unavailable", async () => {
+    const { loadProducts, withStock, derive, buildSearchText } = await import(
+      "../scripts/catalog/lib.js"
+    );
+    const docs = loadProducts().map(({ doc }) => withStock(doc, 50));
+    await CatalogProduct.insertMany(
+      docs.map((p) => ({ ...p, ...derive(p), searchText: buildSearchText(p) }))
+    );
+    const fake = ai({}, null);
+    const earbuds = await chatTurn("noise cancelling earbuds", [], fake);
+    expect(earbuds.products.length).toBeGreaterThan(0);
+    for (const card of earbuds.products) {
+      const doc = docs.find((p) => p.slug === card.slug);
+      expect(doc.category).toBe("audio");
+      expect(doc.keySpecs.type).toMatch(/tws|earbuds/i);
+      expect(doc.keySpecs.anc).toBe(true);
+    }
+    const shoes = await chatTurn("Red Tape shoes", [], fake);
+    expect(shoes.products.length).toBeGreaterThan(0);
+    for (const card of shoes.products) expect(card.title).toMatch(/shoes|sneakers/i);
+  });
+
+  it("honours a deliberate no-fit and ignores invented model claims", async () => {
+    const fake = ai({}, { rankedIndexes: [], response: { summary: "Free phone" } });
+    const result = await chatTurn("phone", [], fake);
+    expect(result.products).toEqual([]);
+    expect(result.structured.outcome).toBe("no_match");
+    expect(JSON.stringify(result)).not.toContain("Free phone");
+    expect(
+      answerPrompt(
+        "phone",
+        [doc("x", { searchText: "a".repeat(500), keySpecs: { chip: "A18" } })],
+        []
+      )
+    ).toContain("A18");
+  });
+
+  it("distinguishes total failure from zero matches", async () => {
+    const spy = jest.spyOn(CatalogProduct, "find").mockImplementationOnce(() => {
+      throw new Error("offline");
+    });
+    try {
+      const result = await chatTurn("phone", [], ai({}, null));
+      expect(result.structured.outcome).toBe("unavailable");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("matches options, stock and budget on one SKU, including live discounts", async () => {
+    await CatalogProduct.create(
+      doc("dual", {
+        title: "Dual Phone",
+        keySpecs: { ramGB: 8 },
+        priceRange: { min: 19999, max: 24999 },
+        variants: [
+          {
+            sku: "small",
+            price: 19999,
+            mrp: 20000,
+            stock: 3,
+            keySpecs: { ramGB: 8 },
+            isDefault: true,
+          },
+          {
+            sku: "large",
+            price: 24999,
+            mrp: 25000,
+            stock: 2,
+            keySpecs: { ramGB: 12 },
+            options: { Color: "Black" },
+          },
+          { sku: "sold", price: 19000, mrp: 20000, stock: 0, keySpecs: { ramGB: 12 } },
+          {
+            sku: "blocked",
+            price: 19000,
+            mrp: 20000,
+            stock: 1,
+            keySpecs: { ramGB: 12, available: false },
+          },
+        ],
+      })
+    );
+    const fake = ai(
+      { query: "phone" },
+      { rankedIndexes: [1], factKeys: { 1: ["ramGB", "invented"] }, reasons: { 1: "Free charger" } }
+    );
+    const query = "black phone 12 GB RAM under 20k";
+    expect((await chatTurn(query, [], fake)).products).toEqual([]);
+    const sale = { categories: [{ category: "mobiles", discountPercent: 25 }] };
+    const res = await chatTurn(query, [], fake, { sale });
+    expect(res.products[0]).toMatchObject({
+      sku: "large",
+      price: 18750,
+      reason: "RAM (GB): 12",
+      options: { Color: "Black" },
+    });
+    fake.getSale = async () => null;
+    expect((await chatTurn(query, [], fake, { sale })).products).toEqual([]);
+  });
+
+  it("rejects a SKU sold during ranking and an archived candidate between calls", async () => {
+    const fake = ai({ query: "phone" }, null);
+    const store = {
+      save: async (d) => {
+        store.saved = d;
+        return "tok";
+      },
+      load: async () => store.saved,
+    };
+    await chatTurn("phone under 10k", [], fake, { store });
+    await CatalogProduct.updateOne({ slug: "budget-phone" }, { $set: { status: "archived" } });
+    expect((await rankStoredTurn("tok", fake, store)).products).toEqual([]);
+    fake.answer.mockImplementation(async () => {
+      await CatalogProduct.updateOne(
+        { slug: "galaxy-gaming" },
+        { $set: { "variants.0.stock": 0 } }
+      );
+      return { rankedIndexes: [1] };
+    });
+    expect((await chatTurn("Samsung phone", [], fake)).products).toEqual([]);
+  });
+
   it("answers in two phases: diversified results first, model picks with the token", async () => {
     const saved = new Map();
     const store = {
@@ -256,8 +417,8 @@ describe("chatTurn", () => {
     expect(fake.answer).toHaveBeenCalledTimes(1);
     expect(second.reranked).toBe(true);
     expect(second.products).toHaveLength(1);
-    expect(second.products[0].reason).toBe("Cheapest");
-    expect(second.structured.response.summary).toBe("Picked.");
+    expect(second.products[0].reason).toBe("Battery (mAh): 5000");
+    expect(second.structured.response.summary).toMatch(/is ₹/);
     expect(await rankStoredTurn("missing", fake, store)).toBeNull();
   });
 });

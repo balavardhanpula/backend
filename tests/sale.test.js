@@ -60,6 +60,13 @@ describe("Sales: public active-sale endpoint", () => {
     await redisMock.del("sale:active");
   });
 
+  it("ignores a sale that ended while the cache entry was still live", async () => {
+    await redisMock.set("sale:active", JSON.stringify({ ...validSale, endDate: inDays(-1) }));
+    const res = await request(app).get("/api/sales/active");
+    expect(res.statusCode).toBe(200);
+    expect(res.body.sale).toBeNull();
+  });
+
   it("returns sale:null when no sale is active", async () => {
     const res = await request(app).get("/api/sales/active");
     expect(res.statusCode).toBe(200);
