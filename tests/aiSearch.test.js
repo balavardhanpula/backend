@@ -393,6 +393,124 @@ describe("chatTurn", () => {
     expect((await chatTurn("Samsung phone", [], fake)).products).toEqual([]);
   });
 
+  const remember = (result) => [
+    {
+      role: "assistant",
+      content: result.structured.response.summary,
+      search: result.structured.search,
+      picks: result.products.map(({ _id, sku }) => ({ _id, sku })),
+    },
+  ];
+
+  it("compares exact displayed SKUs in the requested order, then answers follow-ups without Gemini", async () => {
+    await CatalogProduct.create(
+      doc("fourth-phone", { title: "Fourth Phone", brand: "Poco", keySpecs: { batteryMah: 6000 } })
+    );
+    const fake = ai({ query: "phone", category: "mobiles" }, { rankedIndexes: [4, 2, 3, 1] });
+    const store = {
+      save: async (data) => {
+        store.saved = data;
+        return "tok";
+      },
+      load: async () => store.saved,
+    };
+    await chatTurn("phones under 1 lakh", [], fake, { store });
+    const ranked = await rankStoredTurn("tok", fake, store);
+    expect(ranked.products).toHaveLength(4);
+    const selected = [ranked.products[1], ranked.products[3]];
+    const result = await chatTurn("compare the second and fourth", remember(ranked), {});
+    expect(result.products.map((p) => p.sku)).toEqual(selected.map((p) => p.sku));
+    expect(result.structured.comparison.titles).toEqual(selected.map((p) => p.title));
+    const next = await chatTurn("Which is cheaper?", remember(result), {});
+    const cheapest = selected.slice().sort((a, b) => a.price - b.price)[0];
+    expect(next.structured.response.summary).toContain(cheapest.title);
+    const single = await chatTurn("second one", remember(result), {});
+    expect(single.products[0].sku).toBe(selected[1].sku);
+    const camera = await chatTurn("Which has the best camera?", remember(result), {});
+    expect(camera.structured.response.summary).toMatch(/can’t verify/);
+    expect(camera.structured.comparison.rows.find((r) => r.label === "Main camera").values).toEqual(
+      ["Unknown", "Unknown"]
+    );
+    const telugu = await chatTurn("రెండో మరియు నాలుగో పోల్చండి", remember(ranked), {});
+    expect(telugu.products.map((p) => p.sku)).toEqual(selected.map((p) => p.sku));
+    const hinglish = await chatTurn("pehla aur doosra compare karo", remember(result), {});
+    expect(hinglish.products.map((p) => p.sku)).toEqual(selected.map((p) => p.sku));
+  });
+
+  it("rechecks stock and never renumbers missing or invalid references", async () => {
+    const res = await chatTurn("phones", [], ai({}, null));
+    const history = remember(res);
+    for (const message of ["fourth one", "is it good?", "compare the first"]) {
+      expect((await chatTurn(message, history, {})).structured.outcome).toBe("clarify");
+    }
+    await CatalogProduct.updateOne(
+      { _id: res.products[0]._id },
+      { $set: { "variants.0.stock": 0 } }
+    );
+    expect((await chatTurn("first one", history, {})).structured.outcome).toBe("clarify");
+    history[0].picks[0]._id = { $ne: null };
+    expect((await chatTurn("second one", history, {})).structured.outcome).toBe("clarify");
+  });
+
+  it("increases a strict budget, keeps gaming and brand preferences, resets on a new category", async () => {
+    const fake = ai({ query: "gaming phone", category: "mobiles" }, null);
+    const first = await chatTurn("gaming phone under 30k prefer Samsung", [], fake);
+    const second = await chatTurn("increase my budget by 5k", remember(first), fake);
+    expect(second.structured.search).toMatchObject({
+      maxPrice: 34999,
+      category: "mobiles",
+      preferredBrand: "Samsung",
+      query: "gaming phone",
+    });
+    expect(second.products.every((p) => p.price < 35000)).toBe(true);
+    const third = await chatTurn("raise it to 40k", remember(second), fake);
+    expect(third.products[0].brand).toBe("Samsung");
+    const cheaper = await chatTurn("show cheaper options", remember(third), fake);
+    expect(cheaper.structured.search.maxPrice).toBe(8999);
+    const laptop = await chatTurn("laptop for coding", remember(third), ai({}, null));
+    expect(laptop.structured.search).toMatchObject({ category: "laptops", maxPrice: null });
+    expect(laptop.structured.search.preferredBrand).toBeUndefined();
+    expect((await chatTurn("start over", remember(third), {})).structured.outcome).toBe("reset");
+  });
+
+  it("keeps the requested price after clarification and rejects an impossible reduction", async () => {
+    const first = await chatTurn("under 10k", [], {});
+    expect(first.structured.outcome).toBe("clarify");
+    const next = await chatTurn("phones", remember(first), ai({}, null));
+    expect(next.products.map((p) => p.slug)).toEqual(["budget-phone"]);
+    expect((await chatTurn("reduce by 20k", remember(next), {})).structured.outcome).toBe(
+      "clarify"
+    );
+  });
+
+  it.each([
+    "phone under 30k",
+    "30k ke andar phn dikhao",
+    "30k lopu phone kavali",
+    "₹౩౦,౦౦౦ లోపు ఫోన్ చూపించండి",
+    "gamming phne undr 30k",
+  ])("applies the same ceiling for %s", async (message) => {
+    const result = await chatTurn(message, [], ai({}, null));
+    expect(result.products.map((p) => p.slug)).toEqual(["budget-phone"]);
+    expect(result.structured.search.maxPrice).toBe(29999);
+  });
+
+  it("handles a direct new budget, retains gaming through a filter change and preserves generation numbers", async () => {
+    const fake = ai({ query: "gaming phone", category: "mobiles" }, null);
+    const first = await chatTurn("gaming phone under 30k", [], fake);
+    const changed = await chatTurn("make it 40k", remember(first), fake);
+    expect(changed.structured.search.maxPrice).toBe(40000);
+    const filtered = await chatTurn(
+      "Samsung only",
+      remember(changed),
+      ai({ query: "Samsung phone" }, null)
+    );
+    expect(filtered.structured.search.query).toMatch(/gaming/);
+    expect(filtered.products.map((p) => p.brand)).toEqual(["Samsung"]);
+    const laptop = await chatTurn("12th gen laptop", [], ai({}, null));
+    expect(laptop.structured.search.category).toBe("laptops");
+  });
+
   it("answers in two phases: diversified results first, model picks with the token", async () => {
     const saved = new Map();
     const store = {

@@ -1,3 +1,11 @@
+import {
+  normalizeShoppingText,
+  planTurn,
+  readContext,
+  clarify,
+  refineIntent,
+} from "./aiConversation.js";
+import { compareVariants } from "./aiComparison.js";
 import { enforceLimits, selectVariant } from "./aiEligibility.js";
 import CatalogProduct from "../models/CatalogProduct.js";
 import { CATEGORY_GROUPS, toCard, visibleStatuses } from "./catalog.service.js";
@@ -67,6 +75,7 @@ export function intentPrompt(message, history) {
     Shopper message: """${String(message).slice(0, 500)}"""
 
     Rules:
+    - Understand Indian English, Telugu script, Romanized Telugu and Hinglish. Correct common misspellings, preserve exact product model numbers and translate search terms to English.
     - "query": a standalone search phrase. If the message depends on the conversation ("cheaper ones", "in blue"), fold that context in.
     - Only set a filter when the shopper clearly asked for it. "under 40k" means maxPrice 39999; "around 20k" means minPrice 16000 and maxPrice 24000.
     - For preferences like "prefer Samsung", keep the query generic and put Samsung in brand.
@@ -221,7 +230,7 @@ export async function hybridSearch(
 }
 
 // Rerank + answer
-export function answerPrompt(message, products, history) {
+export function answerPrompt(message, products, history, intent) {
   const recent = (history || [])
     .slice(-4)
     .map(
@@ -247,6 +256,9 @@ export function answerPrompt(message, products, history) {
 
     ${recent ? `Recent conversation:\n${recent}\n` : ""}
     Shopper message: """${String(message).slice(0, 500)}"""
+
+    The active search below supersedes earlier budgets or preferences. Prices are inclusive limits in INR.
+    ${JSON.stringify(intent || {})}
 
     Products (numbered):
     ${list}
@@ -348,6 +360,7 @@ function emptyResult(intent, unavailable = false, degraded = false) {
     : "I couldn’t verify an exact match. I’ve kept your requirements unchanged.";
   return {
     structured: {
+      search: intent,
       outcome: unavailable ? "unavailable" : degraded ? "incomplete" : "no_match",
       response: {
         summary,
@@ -394,7 +407,7 @@ export function diversify(docs, limit = MAX_RESULTS, perBrand = 2) {
 }
 
 /** Intent + hybrid search with hard filters. Returns the rerank pool. */
-export async function searchTurn(message, history, ai, sale) {
+export async function searchTurn(message, history, ai, sale, { previous, adjusted } = {}) {
   const t0 = Date.now();
   const timings = {};
 
@@ -404,10 +417,11 @@ export async function searchTurn(message, history, ai, sale) {
     if (!vectors.has(text)) vectors.set(text, ai.embed(text));
     return vectors.get(text);
   };
-  embed(message).catch(() => {});
+  if (!adjusted) embed(message).catch(() => {});
 
   let intent;
-  if (needsIntent(message, history)) {
+  if (adjusted) intent = adjusted;
+  else if (needsIntent(message, history)) {
     try {
       intent = sanitizeIntent(await ai.intent(intentPrompt(message, history)), message);
     } catch (err) {
@@ -422,7 +436,16 @@ export async function searchTurn(message, history, ai, sale) {
 
   const tSearch = Date.now();
   const brands = await CatalogProduct.distinct("brand");
-  intent = enforceLimits(intent, message, brands);
+  if (!adjusted) {
+    const explicit = enforceLimits({}, message, brands);
+    intent = enforceLimits(intent, message, brands);
+    if (explicit.category && explicit.category !== "fashion") intent.category = explicit.category;
+    if (
+      previous &&
+      (!intent.category || !previous.category || intent.category === previous.category)
+    )
+      intent = refineIntent(previous, intent, message, explicit);
+  }
   if (intent.clarify) return { intent, products: [], timings };
   const result = await hybridSearch(intent, { embed, sale, brands });
   timings.search = Date.now() - tSearch;
@@ -455,7 +478,7 @@ export async function rankTurn(
   try {
     ranked = applyRanking(
       products,
-      await ai.answer(answerPrompt(message, products, history), { timeoutMs })
+      await ai.answer(answerPrompt(message, products, history, intent), { timeoutMs })
     );
   } catch {
     ranked = applyRanking(diversify(products), null);
@@ -494,6 +517,7 @@ export async function rankTurn(
     points.push("Wireless charging is unconfirmed for some options.");
   return {
     structured: {
+      search: intent,
       outcome: ranked.reranked ? "matches" : "unranked",
       response: {
         summary: ranked.reranked
@@ -528,12 +552,49 @@ export async function chatTurn(message, history, ai, { store, sale = null } = {}
       products: [],
     };
   }
+  message = normalizeShoppingText(message);
+  const context = readContext(history, sanitizeIntent);
+  const plan = planTurn(message, context);
+  if (plan.reply) {
+    if (plan.reply.structured.search)
+      plan.reply.structured.search = enforceLimits(plan.reply.structured.search, message, []);
+    return plan.reply;
+  }
+  if (plan.fresh) history = [];
+  if (plan.selected || plan.cheaper) {
+    const refs = plan.selected || context.refs;
+    const docs = await refresh(refs, context.intent, sale);
+    if (!docs.length || docs.some((d) => !d))
+      return clarify(
+        "One of those options is no longer available within your filters. Would you like a fresh search?",
+        context.intent
+      );
+    if (plan.selected) {
+      const { comparison, ...response } = compareVariants(message, docs);
+      return {
+        structured: { outcome: "comparison", response, comparison, search: context.intent },
+        products: docs.map((d) => toChatProduct(d)),
+      };
+    }
+    const cheaperThan = Math.min(...docs.map((d) => d.priceRange.min)) - 1;
+    const explicit = enforceLimits({}, message, await CatalogProduct.distinct("brand"));
+    plan.adjusted = {
+      ...context.intent,
+      ...explicit,
+      maxPrice: Math.min(cheaperThan, explicit.maxPrice ?? Infinity),
+      approximate: false,
+      sort: "price_asc",
+    };
+    if (plan.adjusted.minPrice > plan.adjusted.maxPrice)
+      return clarify("May I lower your minimum price to find cheaper options?");
+  }
   const t0 = Date.now();
   const { products, intent, unavailable, degraded, timings } = await searchTurn(
     message,
     history,
     ai,
-    sale
+    sale,
+    { previous: plan.refine ? context.intent : null, adjusted: plan.adjusted }
   );
   if (!products.length) {
     console.log(
