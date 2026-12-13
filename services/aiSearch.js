@@ -1,3 +1,4 @@
+import { cache, digest, vectors as vectorSettings } from "./gemini.js";
 import { reviewEvidence, annotate, priceTradeoff } from "./aiRecommendations.js";
 import {
   normalizeShoppingText,
@@ -16,20 +17,29 @@ import { CATEGORY_GROUPS, toCard, visibleStatuses } from "./catalog.service.js";
 //   → Reciprocal Rank Fusion → model reranks the top results in the answer call.
 // Model calls are passed in (`ai`), so everything here runs in tests without Gemini.
 
-const VECTOR_INDEX = process.env.CATALOG_V2_VECTOR_INDEX || "catalog_v2_vector";
+const candidates = cache(30000);
 const VECTOR_MIN_SCORE = Number(process.env.AI_V2_VECTOR_MIN_SCORE || 0.55);
-const RRF_K = 60;
+const RRF_K = Number(process.env.AI_V2_RRF_K || 60);
+if (!Number.isFinite(RRF_K) || RRF_K < 0 || !(VECTOR_MIN_SCORE >= 0 && VECTOR_MIN_SCORE <= 1))
+  throw Error("Invalid retrieval settings");
 const LIST_SIZE = 20;
 export const RERANK_POOL = 10;
 export const MAX_RESULTS = 4;
 
-const PROJECTION = { embedding: 0, specs: 0, description: 0, source: 0, variantOptions: 0 };
+const PROJECTION = {
+  embedding: 0,
+  embeddingShadow: 0,
+  specs: 0,
+  description: 0,
+  source: 0,
+  variantOptions: 0,
+};
 
 // Intent
 const GROUPS = new Map(CATEGORY_GROUPS.map((g) => [g.slug, g]));
 export const INTENT_CATEGORIES = CATEGORY_GROUPS.map((g) => `${g.slug} (${g.name})`);
 
-const num = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
+const num = (v) => (!["number", "string"].includes(typeof v) || v === "" ? null : Number(v));
 const positive = (v, max) => {
   const n = num(v);
   return Number.isFinite(n) && n > 0 && n <= max ? Math.round(n) : null;
@@ -45,8 +55,16 @@ export function sanitizeIntent(raw, message) {
     typeof r.query === "string" && r.query.trim().length >= 2
       ? r.query.trim().slice(0, 200)
       : message;
+  // Reject rewrites that lose an explicit model identifier.
+  const ids =
+    String(message).match(
+      /\b(?:[a-z]+-?\d+[a-z0-9-]*|\d+[a-z]{1,2}|(?:iphone|pixel|oneplus|galaxy|redmi)\s+\d+)\b/gi
+    ) || [];
+  const preserves = ids
+    .filter((x) => !/^\d+(gb|tb|k|hz|w|kg|g)$/i.test(x))
+    .every((x) => query.toLowerCase().includes(x.toLowerCase()));
   return {
-    query,
+    query: preserves ? query : message,
     category: typeof r.category === "string" && GROUPS.has(r.category) ? r.category : null,
     brand: typeof r.brand === "string" && r.brand.trim() ? r.brand.trim().slice(0, 40) : null,
     minPrice,
@@ -136,8 +154,8 @@ export async function vectorSearch(queryVector, { pre, post }, limit = LIST_SIZE
   const docs = await CatalogProduct.aggregate([
     {
       $vectorSearch: {
-        index: VECTOR_INDEX,
-        path: "embedding",
+        index: vectorSettings.index,
+        path: vectorSettings.path,
         queryVector,
         numCandidates: Math.max(150, limit * 10),
         limit: limit * 2,
@@ -145,7 +163,7 @@ export async function vectorSearch(queryVector, { pre, post }, limit = LIST_SIZE
       },
     },
     { $addFields: { _score: { $meta: "vectorSearchScore" } } },
-    { $match: { _score: { $gte: VECTOR_MIN_SCORE }, ...post } },
+    { $match: { _score: { $gte: VECTOR_MIN_SCORE }, ...vectorSettings.match, ...post } },
     { $limit: limit },
     { $project: PROJECTION },
   ]);
@@ -199,7 +217,12 @@ export async function hybridSearch(
         .then(() => embed(resolved.query))
         .then((v) => vectorSearch(v, filters, 60))
     );
-  if (wantKeyword) tasks.push(keywordSearch(resolved.query, filters, 60));
+  const wedding =
+    resolved.category === "fashion-women" &&
+    /\b(wedding|bridal|festive)\b/i.test(resolved.query) &&
+    /\b(outfit|dress|clothes|wear)\b/i.test(resolved.query);
+  const keywords = wedding ? resolved.query + " saree lehenga kurta" : resolved.query;
+  if (wantKeyword) tasks.push(keywordSearch(keywords, filters, 60));
   const results = await Promise.allSettled(tasks);
   const failed = results.filter((r) => r.status === "rejected");
   if (failed.length === results.length)
@@ -214,6 +237,11 @@ export async function hybridSearch(
       .filter(Boolean)
       .slice(0, LIST_SIZE);
   let fused = rrfFuse([eligible(vec), eligible(kw)]).map((e) => e.doc);
+  if (
+    ["mobiles", "tablets"].includes(resolved.category) &&
+    /\b(biggest|largest|highest capacity) battery\b/i.test(resolved.query)
+  )
+    fused.sort((a, b) => (b.keySpecs.batteryMah || 0) - (a.keySpecs.batteryMah || 0));
   if (resolved.preferredBrand)
     fused.sort(
       (a, b) =>
@@ -319,7 +347,6 @@ export function applyRanking(products, raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   const seen = new Set();
   const picks = (Array.isArray(r.rankedIndexes) ? r.rankedIndexes : [])
-    .map(Number)
     .filter(
       (n) => Number.isInteger(n) && n >= 1 && n <= products.length && !seen.has(n) && seen.add(n)
     )
@@ -335,8 +362,10 @@ export function applyRanking(products, raw) {
     reranked: picks.length > 0,
     items: order.map((n) => ({
       doc: products[n - 1],
-      keys: r.factKeys?.[n],
-      topic: r.reviewTopics?.[n],
+      keys: Array.isArray(r.factKeys?.[n])
+        ? r.factKeys[n].filter((k) => typeof k === "string").slice(0, 3)
+        : [],
+      topic: typeof r.reviewTopics?.[n] === "string" ? r.reviewTopics[n] : undefined,
     })),
   };
 }
@@ -420,14 +449,19 @@ export async function searchTurn(message, history, ai, sale, { previous, adjuste
   const t0 = Date.now();
   const timings = {};
 
-  // Embed the raw message while the intent call runs; reused when the intent keeps the same query
-  const vectors = new Map();
-  const embed = (text) => {
-    if (!vectors.has(text)) vectors.set(text, ai.embed(text));
-    return vectors.get(text);
-  };
-  if (!adjusted) embed(message).catch(() => {});
-
+  const isolated = !previous && !adjusted && !exclude?.length && !history?.length;
+  const reusable = isolated && !sale;
+  if (isolated && message.length <= 200) {
+    const exactIntent = sanitizeIntent({}, message);
+    const { pre, post } = buildFilters(exactIntent);
+    const docs = await CatalogProduct.aggregate([
+      { $match: { ...pre, ...post, title: message } },
+      { $limit: 2 },
+      { $project: PROJECTION },
+    ]).collation({ locale: "en", strength: 2 });
+    const doc = docs.length === 1 && selectVariant(docs[0], exactIntent, sale);
+    if (doc) return { intent: exactIntent, products: [doc], timings: { exact: true } };
+  }
   let intent;
   if (adjusted) intent = adjusted;
   else if (needsIntent(message, history)) {
@@ -456,7 +490,24 @@ export async function searchTurn(message, history, ai, sale, { previous, adjuste
       intent = refineIntent(previous, intent, message, explicit);
   }
   if (intent.clarify) return { intent, products: [], timings };
-  const result = await hybridSearch(intent, { embed, sale, brands, exclude });
+  const key = reusable && digest([vectorSettings.version, vectorSettings.index, message, intent]);
+  const pool = key && candidates.get(key);
+  if (pool) {
+    const products = await refresh(pool, intent, sale);
+    if (products.every(Boolean)) return { products, intent, timings: { ...timings, cached: true } };
+    candidates.delete(key);
+  }
+  const result = await hybridSearch(intent, {
+    embed: (text) => ai.embed(text),
+    sale,
+    brands,
+    exclude,
+  });
+  if (key && !result.degraded && result.products.length)
+    candidates.set(
+      key,
+      result.products.map((p) => ({ _id: String(p._id), sku: p.variants[0].sku }))
+    );
   timings.search = Date.now() - tSearch;
   return { ...result, timings };
 }
@@ -678,10 +729,24 @@ export async function chatTurn(
     return emptyResult(intent, unavailable, degraded);
   }
 
+  if (timings.exact) {
+    const card = toChatProduct(products[0]);
+    return {
+      structured: {
+        search: intent,
+        outcome: "matches",
+        response: { summary: "I found an exact match.", points: [] },
+      },
+      products: [card],
+      intent,
+    };
+  }
   if (store) {
     let token = null;
     try {
       token = await store.save({
+        trace: ai.trace,
+        shown: diversify(products).map((p) => String(p._id)),
         message,
         history: (history || []).slice(-4),
         preferences,
@@ -726,6 +791,7 @@ export async function chatTurn(
 export async function rankStoredTurn(token, ai, store, { timeoutMs, sale = null } = {}) {
   const saved = await store.load(token);
   if (!saved?.pool?.length || !saved.intent) return null;
+  if (saved.trace) ai.trace = saved.trace;
   const pool = (await refresh(saved.pool, saved.intent, sale)).filter(Boolean);
   if (!pool.length) return emptyResult(saved.intent);
   const t0 = Date.now();
@@ -739,5 +805,18 @@ export async function rankStoredTurn(token, ai, store, { timeoutMs, sale = null 
     "[aiSearch] timings",
     JSON.stringify({ phase: 2, answer: Date.now() - t0, reranked: result.reranked })
   );
+  if (result.products.length) {
+    // A chosen first-pass SKU may fall outside the top four. Only retain live alternatives.
+    const selected = new Set(result.products.map((p) => String(p._id)));
+    const others = pool.filter(
+      (p) => !selected.has(String(p._id)) && saved.shown?.includes(String(p._id))
+    );
+    if (others.length)
+      result.alternatives = (
+        await refresh(others, saved.intent, ai.getSale ? await ai.getSale() : sale)
+      )
+        .filter(Boolean)
+        .map((p) => toChatProduct(p));
+  }
   return result;
 }

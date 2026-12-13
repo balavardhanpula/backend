@@ -1,3 +1,4 @@
+import { vectors } from "./gemini.js";
 import CatalogProduct from "../models/CatalogProduct.js";
 import { buildSearchText } from "../scripts/catalog/lib.js";
 
@@ -6,6 +7,10 @@ export function invalidateEmbedding(product) {
   const text = buildSearchText(product);
   if (product.searchText === text) return;
   product.searchText = text;
+  for (const field of ["embeddingShadow", "embeddingVersion", "embeddingShadowVersion"]) {
+    product[field] = undefined;
+    product.markModified(field);
+  }
   product.embedding = undefined;
   product.markModified("embedding");
   product.embeddingUpdatedAt = undefined;
@@ -32,7 +37,11 @@ export async function refreshEmbeddings(embed) {
       await CatalogProduct.updateOne(
         { _id, searchText, embeddingPending: true },
         {
-          $set: { embedding: vector, embeddingUpdatedAt: new Date() },
+          $set: {
+            [vectors.path]: vector,
+            [vectors.stamp]: vectors.version,
+            embeddingUpdatedAt: new Date(),
+          },
           $unset: { embeddingPending: 1 },
         },
         { timestamps: false }

@@ -129,3 +129,30 @@ describe("catalog embedding refresh", () => {
     expect(embed).toHaveBeenLastCalledWith("newer text", "RETRIEVAL_DOCUMENT");
   });
 });
+
+it("stages a second index, verifies coverage and preserves the rollback vector", async () => {
+  const { vectorConfig } = await import("../services/gemini.js");
+  const { reindex } = await import("../scripts/catalog/reindex.js");
+  const primary = vectorConfig({});
+  const shadow = vectorConfig({
+    EMBEDDING_SLOT: "shadow",
+    EMBEDDING_DIM: "2",
+    EMBEDDING_REVISION: "2",
+    CATALOG_SHADOW_VECTOR_INDEX: "test_next",
+  });
+  expect(primary.index).not.toBe(shadow.index);
+  const sample = entries.slice(0, 1);
+  await runImport({
+    entries: sample,
+    embed: Object.assign(async () => Array(768).fill(0.1), { delay: 0 }),
+    log: () => {},
+  });
+  expect((await reindex(shadow, null, { verify: true })).missing).toBe(1);
+  expect((await reindex(shadow, async () => [0.2, 0.3])).written).toBe(1);
+  expect((await reindex(shadow, null, { verify: true })).ready).toBe(1);
+  expect((await reindex(primary, null, { verify: true })).ready).toBe(1);
+  const doc = await CatalogProduct.findOne().select("+embedding +embeddingShadow").lean();
+  expect(doc.embedding[0]).toBe(0.1);
+  expect(doc.embeddingShadow).toEqual([0.2, 0.3]);
+  expect(shadow.accepts({})).toBe(false);
+});

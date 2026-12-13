@@ -62,6 +62,26 @@ export const rankChatTurn = async (req, res) => {
     if (typeof token !== "string" || !/^[0-9a-f-]{36}$/i.test(token)) {
       return res.status(400).json({ error: "Invalid rank token" });
     }
+    if (req.get("Accept") === "application/x-ndjson") {
+      res.set({
+        "Content-Type": "application/x-ndjson",
+        "Cache-Control": "no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      });
+      const send = (event) => {
+        if (!res.destroyed) {
+          res.write(JSON.stringify(event) + "\n");
+          res.flush?.();
+        }
+      };
+      send({ type: "ranking" });
+      const result = await rankChat(token, () => send({ type: "validating" }));
+      if (result) {
+        const { structured, products, reranked, alternatives } = result;
+        send({ type: "answer", structured, products, reranked, alternatives });
+      } else send({ type: "expired" });
+      return res.end();
+    }
     const result = await rankChat(token);
     if (!result)
       return res.status(404).json({ error: "This answer has expired. Please ask again." });
@@ -72,6 +92,7 @@ export const rankChatTurn = async (req, res) => {
     });
   } catch (error) {
     console.error("Chat rank error:", error.message);
+    if (res.headersSent) return res.end();
     res.status(503).json({ error: "AI ranking is currently busy." });
   }
 };

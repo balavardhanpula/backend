@@ -58,6 +58,9 @@ const catalogProductSchema = new Schema(
     useCases: { type: [String], default: [] },
     searchText: String,
     embedding: { type: [Number], select: false },
+    embeddingShadow: { type: [Number], select: false, default: undefined },
+    embeddingVersion: String,
+    embeddingShadowVersion: String,
     embeddingUpdatedAt: Date,
     embeddingPending: Boolean,
     contentHash: String,
@@ -75,6 +78,7 @@ catalogProductSchema.index({ "variants.sku": 1 }, { unique: true });
 catalogProductSchema.index({ category: 1, status: 1, "priceRange.min": 1 });
 catalogProductSchema.index({ category: 1, status: 1, "rating.average": -1 });
 catalogProductSchema.index({ brand: 1, status: 1 });
+catalogProductSchema.index({ title: 1 }, { collation: { locale: "en", strength: 2 } });
 catalogProductSchema.index(
   { title: "text", brand: "text", searchText: "text" },
   { weights: { title: 10, brand: 5, searchText: 1 }, name: "catalog_v2_text" }

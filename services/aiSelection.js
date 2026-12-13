@@ -9,7 +9,7 @@ import { priceTradeoff } from "./aiRecommendations.js";
 export async function resolveSelection(items, question, sale) {
   const products = await CatalogProduct.find(
     { slug: { $in: items.map((i) => i.slug) }, status: { $in: visibleStatuses() }, inStock: true },
-    { embedding: 0, description: 0, specs: 0, source: 0, reviews: 0 }
+    { embedding: 0, embeddingShadow: 0, description: 0, specs: 0, source: 0, reviews: 0 }
   ).lean();
   const docs = [];
   const cards = [];

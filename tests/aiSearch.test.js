@@ -1,6 +1,7 @@
 import { jest } from "@jest/globals";
 
 const {
+  searchTurn,
   sanitizeIntent,
   answerPrompt,
   buildFilters,
@@ -239,14 +240,39 @@ describe("chatTurn", () => {
     expect(res.products.map((p) => p.slug)).toContain("budget-phone");
   });
 
-  it("skips the intent call for a plain name and embeds each query once", async () => {
+  it("refreshes cached SKUs and never reuses the pool across a history boundary", async () => {
+    const fake = ai({ query: "flagship" }, null);
+    fake.embed.mockResolvedValue([1]);
+    const original = CatalogProduct.aggregate.bind(CatalogProduct);
+    const spy = jest
+      .spyOn(CatalogProduct, "aggregate")
+      .mockImplementation((pipeline) =>
+        pipeline[0].$vectorSearch ? Promise.resolve([]) : original(pipeline)
+      );
+    try {
+      const first = await searchTurn("flagship", [], fake, null);
+      expect(first.products).toHaveLength(1);
+      await CatalogProduct.updateOne({ slug: "flagship" }, { $set: { "variants.0.price": 81000 } });
+      const cached = await searchTurn("flagship", [], fake, null);
+      expect(cached.timings.cached).toBe(true);
+      expect(cached.products[0].priceRange.min).toBe(81000);
+      await searchTurn("flagship", [{ role: "user", content: "help" }], fake, null);
+      expect(fake.embed).toHaveBeenCalledTimes(2);
+      await CatalogProduct.updateOne({ slug: "flagship" }, { $set: { inStock: false } });
+      expect((await searchTurn("flagship", [], fake, null)).products).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it("skips all model calls for an exact title", async () => {
     const fake = ai({}, { rankedIndexes: [1] });
     fake.embed = jest.fn(async () => {
       throw new Error("no vector index here");
     });
     const res = await chatTurn("Samsung Galaxy Gaming Phone", [], fake);
     expect(fake.intent).not.toHaveBeenCalled();
-    expect(fake.embed).toHaveBeenCalledTimes(1);
+    expect(fake.embed).not.toHaveBeenCalled();
+    expect(fake.answer).not.toHaveBeenCalled();
     expect(res.products[0].slug).toBe("galaxy-gaming");
   });
 
@@ -652,4 +678,16 @@ describe("diversify", () => {
       ]).map((d) => d.i)
     ).toEqual([0, 1, 2]);
   });
+});
+it("rejects model substitutions, boolean picks and unsupported fact keys", () => {
+  expect(sanitizeIntent({ query: "S24", maxPrice: true }, "S25 under 40k")).toMatchObject({
+    query: "S25 under 40k",
+    maxPrice: null,
+  });
+  const result = applyRanking([doc("a"), doc("b")], {
+    rankedIndexes: [true, "2", {}, -1],
+    factKeys: { 1: "free gift" },
+  });
+  expect(result.reranked).toBe(false);
+  expect(result.items[0].keys).toEqual([]);
 });

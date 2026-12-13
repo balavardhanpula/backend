@@ -1,0 +1,16 @@
+[
+  {
+    "type": "close",
+    "query": "Galaxy S26 Ultra by Samsung",
+    "expected": ["samsung-galaxy-s26-ultra"]
+  },
+  {
+    "type": "close",
+    "query": "Apple Macbook Air M5 13 inch",
+    "expected": ["apple-macbook-air-13-m5"]
+  },
+  { "type": "close", "query": "OnePlus 15R smartphone", "expected": ["oneplus-15r"] },
+  { "type": "unrelated", "query": "violin bow rosin", "expected": [] },
+  { "type": "unrelated", "query": "garden compost bin", "expected": [] },
+  { "type": "unrelated", "query": "kayak paddle", "expected": [] }
+]

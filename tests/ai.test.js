@@ -25,7 +25,7 @@ jest.unstable_mockModule("resend", () => ({
 }));
 
 // Thin contract tests only, per explicit scope: mock the AI service entirely
-// (it wraps @google/generative-ai): never assert on LLM output content,
+// (it wraps @google/genai): never assert on LLM output content,
 // only request validation / auth / error-handling / response-shape contract.
 const handleChatMock = jest.fn();
 const parseSearchQueryMock = jest.fn();
@@ -120,6 +120,26 @@ describe("AI: POST /api/ai/chat/rank", () => {
     expect(res.statusCode).toBe(404);
   });
 
+  it("streams status and a verified answer without internal state", async () => {
+    rankChatMock.mockImplementationOnce(async (_, progress) => {
+      progress();
+      return { structured: { response: { summary: "Best" } }, products: [], secret: "private" };
+    });
+    const res = await request(app)
+      .post("/api/ai/chat/rank")
+      .set("Accept", "application/x-ndjson")
+      .send({ token });
+    expect(
+      res.text
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+    ).toEqual([
+      { type: "ranking" },
+      { type: "validating" },
+      { type: "answer", structured: { response: { summary: "Best" } }, products: [] },
+    ]);
+  });
   it("returns the ranked answer", async () => {
     rankChatMock.mockResolvedValueOnce({
       structured: { response: { summary: "best", points: [] } },
