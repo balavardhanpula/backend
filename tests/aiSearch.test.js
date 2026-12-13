@@ -691,3 +691,19 @@ it("rejects model substitutions, boolean picks and unsupported fact keys", () =>
   expect(result.reranked).toBe(false);
   expect(result.items[0].keys).toEqual([]);
 });
+
+it("removes only the chosen chip and keeps hard limits", async () => {
+  const { planTurn } = await import("../services/aiConversation.js");
+  const intent = { query: "phone", brand: "Samsung", maxPrice: 40000, minPrice: 10000, is5G: true };
+  expect(planTurn("Remove brand filter", { intent }).adjusted).toEqual({
+    query: "phone",
+    maxPrice: 40000,
+    minPrice: 10000,
+    is5G: true,
+  });
+  expect(planTurn("Remove budget filter", { intent }).adjusted).toEqual({
+    query: "phone",
+    brand: "Samsung",
+    is5G: true,
+  });
+});

@@ -98,6 +98,27 @@ export function planTurn(message, context) {
       /\b(?:start over|new search|forget (?:that|those|it)|switch to)\b/i.test(message))
   )
     return { fresh: true };
+  // Filter chips change one typed constraint without asking the model to infer it again.
+  const remove = message.match(
+    /^remove (budget|brand|colour|size|storage|ram|5g|battery|wireless charging|noise cancellation) filter$/i
+  );
+  if (previous && remove) {
+    const fields = {
+      budget: ["minPrice", "maxPrice", "approximate"],
+      brand: ["brand", "preferredBrand"],
+      colour: ["color"],
+      size: ["size"],
+      storage: ["storageGB"],
+      ram: ["minRamGB"],
+      "5g": ["is5G"],
+      battery: ["minBatteryMah"],
+      "wireless charging": ["wirelessCharging"],
+      "noise cancellation": ["anc"],
+    };
+    const adjusted = { ...previous };
+    for (const key of fields[remove[1].toLowerCase()]) delete adjusted[key];
+    return { adjusted };
+  }
   // Keep numerical specifications (e.g. "increase RAM to 12GB") out of budget arithmetic.
   const budget = message.match(
     /\b(increase|raise|change|set|make|add|reduce|decrease|lower|extend|bump)\s+(?:(?:my|the|our|current|maximum|price|budget|limit|it|another|an|extra|up)\s+)*(?:(to|by)\s+)?(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|lakh)?\b(?!\s*(?:gb|mah|hz|inch|kg|mp)\b)/i

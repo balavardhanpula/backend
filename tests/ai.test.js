@@ -305,3 +305,21 @@ describe("AI: POST /api/ai/chat/selection", () => {
       expect((await request(app).post(route).send({ items })).status).toBe(400);
   });
 });
+
+it("accepts one anonymous vote per signed answer and rejects forged receipts", async () => {
+  handleChatMock.mockResolvedValueOnce({
+    structured: { response: { summary: "Hi" } },
+    products: [],
+  });
+  const answer = await request(app).post("/api/ai/chat").send({ message: "hello" });
+  const receipt = answer.headers["x-answer-receipt"];
+  expect(receipt).toBeTruthy();
+  const vote = (value, helpful) =>
+    request(app).post("/api/ai/chat/feedback").send({ receipt: value, helpful });
+  expect((await vote(receipt, "yes")).status).toBe(400);
+  expect(
+    (await vote(receipt.slice(0, -1) + (receipt.endsWith("0") ? "1" : "0"), true)).status
+  ).toBe(400);
+  const votes = await Promise.all([vote(receipt, true), vote(receipt, false)]);
+  expect(votes.map((r) => r.status).sort()).toEqual([201, 409]);
+});

@@ -1,3 +1,5 @@
+import { answerRequest } from "../services/aiRequest.js";
+import { feedback } from "../services/aiFeedback.js";
 import express from "express";
 import { aiChatLimiter } from "../middleware/security.js";
 import { optionalAuth } from "../middleware/auth.js";
@@ -9,11 +11,12 @@ const router = express.Router();
 router.get("/health", aiController.getHealth);
 
 // Chat Endpoint: optionalAuth to identify user, rate limited
-router.post("/chat", optionalAuth, aiChatLimiter, aiController.chat);
+router.post("/chat", optionalAuth, aiChatLimiter, answerRequest, aiController.chat);
 
 // Phase two of a two-phase answer (model picks + reasons)
-router.post("/chat/rank", aiChatLimiter, aiController.rankChatTurn);
-router.post("/chat/selection", aiChatLimiter, aiController.chatSelection);
+router.post("/chat/rank", aiChatLimiter, answerRequest, aiController.rankChatTurn);
+router.post("/chat/selection", aiChatLimiter, answerRequest, aiController.chatSelection);
+router.post("/chat/feedback", aiChatLimiter, feedback);
 
 // Natural language search -> structured filters, rate limited
 router.post("/parse-search", aiChatLimiter, aiController.parseSearch);

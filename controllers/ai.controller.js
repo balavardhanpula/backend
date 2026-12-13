@@ -1,3 +1,4 @@
+import { issueReceipt } from "../services/aiFeedback.js";
 import { resolveSelection } from "../services/aiSelection.js";
 import { getActiveSale } from "./sale.controller.js";
 import { handleChat, rankChat, parseSearchQuery } from "../services/ai.service.js";
@@ -44,6 +45,7 @@ export const chat = async (req, res) => {
     });
 
     // 4. Return Result
+    if (!response.rank) issueReceipt(res);
     res.json(response);
   } catch (error) {
     console.error("Chat route error:", error);
@@ -74,6 +76,7 @@ export const rankChatTurn = async (req, res) => {
           res.flush?.();
         }
       };
+      issueReceipt(res);
       send({ type: "ranking" });
       const result = await rankChat(token, () => send({ type: "validating" }));
       if (result) {
@@ -85,6 +88,7 @@ export const rankChatTurn = async (req, res) => {
     const result = await rankChat(token);
     if (!result)
       return res.status(404).json({ error: "This answer has expired. Please ask again." });
+    issueReceipt(res);
     res.json({
       structured: result.structured,
       products: result.products,
@@ -144,6 +148,7 @@ export async function chatSelection(req, res) {
       return res
         .status(409)
         .json({ message: "A selected variant is unavailable. Please choose another option." });
+    issueReceipt(res);
     return res.json(result);
   } catch {
     return res

@@ -64,3 +64,15 @@ it("counts thinking and prices only known token counts", () => {
     info.mockRestore();
   }
 });
+
+it("stops generation for a disconnected request without cancelling another one", async () => {
+  const { requests } = await import("../services/aiRequest.js");
+  const controller = new AbortController();
+  const client = { models: { generateContent: jest.fn(async () => ({ text: "{}" })) } };
+  controller.abort();
+  await expect(
+    requests.run(controller.signal, () => generate("stopped", { client }))
+  ).rejects.toThrow();
+  await generate("next", { client });
+  expect(client.models.generateContent).toHaveBeenCalledTimes(1);
+});
