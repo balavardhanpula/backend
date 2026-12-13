@@ -1,3 +1,4 @@
+import { vectors } from "./gemini.js";
 import CatalogProduct from "../models/CatalogProduct.js";
 import { ratingFor, reviewsFor } from "./catalog.reviews.js";
 import {
@@ -145,6 +146,7 @@ export function toDetail(raw, sale = null) {
     _id: undefined,
     __v: undefined,
     embedding: undefined,
+    embeddingShadow: undefined,
     contentHash: undefined,
     media: {
       groupBy: media.groupBy,
@@ -313,7 +315,16 @@ export async function listProducts(query = {}, { sale = null } = {}) {
   const [result] = await CatalogProduct.aggregate([
     { $match: buildMatch(query) },
     ...(searching ? [{ $addFields: { _score: { $meta: "textScore" } } }] : []),
-    { $project: { embedding: 0, searchText: 0, specs: 0, description: 0, source: 0 } },
+    {
+      $project: {
+        embedding: 0,
+        embeddingShadow: 0,
+        searchText: 0,
+        specs: 0,
+        description: 0,
+        source: 0,
+      },
+    },
     addDiscount,
     computeDiscount,
     {
@@ -404,7 +415,7 @@ export async function getProduct(slug, { sale = null } = {}) {
 export async function getSimilar(slug, { limit = 12, sale = null } = {}) {
   const safeLimit = Math.min(24, Math.max(1, Number(limit) || 12));
   const p = await CatalogProduct.findOne({ slug: String(slug) })
-    .select("+embedding")
+    .select("+" + vectors.path)
     .lean();
   if (!p) return null;
 
@@ -417,22 +428,35 @@ export async function getSimilar(slug, { limit = 12, sale = null } = {}) {
   const sameGroup = group ? group.match : { category: p.category };
   const statuses = visibleStatuses();
 
-  if (Array.isArray(p.embedding) && p.embedding.length) {
+  if (
+    vectors.accepts(p) &&
+    Array.isArray(p[vectors.path]) &&
+    p[vectors.path].length === vectors.dimensions
+  ) {
     try {
       const hits = await CatalogProduct.aggregate([
         {
           $vectorSearch: {
-            index: process.env.CATALOG_V2_VECTOR_INDEX || "catalog_v2_vector",
-            path: "embedding",
-            queryVector: p.embedding,
+            index: vectors.index,
+            path: vectors.path,
+            queryVector: p[vectors.path],
             numCandidates: safeLimit * 15,
             limit: safeLimit * 3,
             filter: { category: p.category, status: { $in: statuses } },
           },
         },
-        { $match: { slug: { $ne: p.slug }, ...sameGroup } },
+        { $match: { slug: { $ne: p.slug }, ...sameGroup, ...vectors.match } },
         { $limit: safeLimit },
-        { $project: { embedding: 0, searchText: 0, specs: 0, description: 0, source: 0 } },
+        {
+          $project: {
+            embedding: 0,
+            embeddingShadow: 0,
+            searchText: 0,
+            specs: 0,
+            description: 0,
+            source: 0,
+          },
+        },
       ]);
       if (hits.length) return { source: "vector", products: hits.map((x) => toCard(x, sale)) };
     } catch {
@@ -446,7 +470,16 @@ export async function getSimilar(slug, { limit = 12, sale = null } = {}) {
     { $addFields: { _gap: { $abs: { $subtract: ["$priceRange.min", price] } } } },
     { $sort: { _gap: 1, _id: 1 } },
     { $limit: safeLimit },
-    { $project: { embedding: 0, searchText: 0, specs: 0, description: 0, source: 0 } },
+    {
+      $project: {
+        embedding: 0,
+        embeddingShadow: 0,
+        searchText: 0,
+        specs: 0,
+        description: 0,
+        source: 0,
+      },
+    },
   ]);
   return { source: "price", products: near.map((x) => toCard(x, sale)) };
 }

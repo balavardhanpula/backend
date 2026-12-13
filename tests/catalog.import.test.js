@@ -79,9 +79,85 @@ describe("runImport", () => {
     expect((await CatalogProduct.findOne({ slug: sample[1].doc.slug })).status).toBe("active");
   });
 
+  it("invalidates old vectors for a changed import without an embedder", async () => {
+    const [entry] = sample;
+    await runImport({ entries: [entry], embed: fakeEmbed });
+    await runImport({ entries: [{ ...entry, doc: { ...entry.doc, title: "New title" } }] });
+    const saved = await CatalogProduct.findOne({}).select("+embedding").lean();
+    expect(saved.embedding).toBeUndefined();
+    expect(saved.embeddingPending).toBe(true);
+    expect(saved.embeddingUpdatedAt).toBeUndefined();
+  });
   it("writes nothing on a dry run", async () => {
     const stats = await runImport({ entries: sample, dryRun: true, log: jest.fn() });
     expect(stats.created).toBe(5);
     expect(await CatalogProduct.countDocuments()).toBe(0);
   });
+});
+
+describe("catalog embedding refresh", () => {
+  it("keeps the active vector until refreshed, retries failure, ignores stale responses and skips unchanged text", async () => {
+    const { invalidateEmbedding, refreshEmbeddings } = await import(
+      "../services/catalog.embeddings.js"
+    );
+    const entries = [loadProducts()[0]];
+    const embed = Object.assign(
+      jest.fn(async () => Array(768).fill(0.1)),
+      { delay: 0 }
+    );
+    await runImport({ entries, embed });
+    const product = await CatalogProduct.findOne({}, { embedding: 0 });
+    product.variants.forEach((v) => {
+      v.price -= 10;
+    });
+    invalidateEmbedding(product);
+    await product.save();
+    const saved = await CatalogProduct.findById(product._id).select("+embedding").lean();
+    // Still searchable by vector while the new embedding is pending
+    expect(saved.embedding).toHaveLength(768);
+    expect(saved.embeddingVersion).toBe("gemini-embedding-001:768:1");
+    expect(saved.embeddingPending).toBe(true);
+    await refreshEmbeddings(async () => {
+      throw new Error("quota");
+    });
+    await refreshEmbeddings(async () => {
+      await CatalogProduct.updateOne({ _id: product._id }, { $set: { searchText: "newer text" } });
+      return Array(768).fill(0.3);
+    });
+    expect((await CatalogProduct.findById(product._id)).embeddingPending).toBe(true);
+    await refreshEmbeddings(embed);
+    await refreshEmbeddings(embed);
+    expect(embed).toHaveBeenCalledTimes(2);
+    expect(embed).toHaveBeenLastCalledWith("newer text", "RETRIEVAL_DOCUMENT");
+    const refreshed = await CatalogProduct.findById(product._id).select("+embedding").lean();
+    expect(refreshed.embeddingPending).toBeUndefined();
+    expect(refreshed.embedding).toHaveLength(768);
+  });
+});
+
+it("stages a second index, verifies coverage and preserves the rollback vector", async () => {
+  const { vectorConfig } = await import("../services/gemini.js");
+  const { reindex } = await import("../scripts/catalog/reindex.js");
+  const primary = vectorConfig({});
+  const shadow = vectorConfig({
+    EMBEDDING_SLOT: "shadow",
+    EMBEDDING_DIM: "2",
+    EMBEDDING_REVISION: "2",
+    CATALOG_SHADOW_VECTOR_INDEX: "test_next",
+  });
+  expect(primary.index).not.toBe(shadow.index);
+  const sample = entries.slice(0, 1);
+  await runImport({
+    entries: sample,
+    embed: Object.assign(async () => Array(768).fill(0.1), { delay: 0 }),
+    log: () => {},
+  });
+  expect((await reindex(shadow, null, { verify: true })).missing).toBe(1);
+  expect((await reindex(shadow, async () => [0.2, 0.3])).written).toBe(1);
+  expect((await reindex(shadow, null, { verify: true })).ready).toBe(1);
+  expect((await reindex(primary, null, { verify: true })).ready).toBe(1);
+  const doc = await CatalogProduct.findOne().select("+embedding +embeddingShadow").lean();
+  expect(doc.embedding[0]).toBe(0.1);
+  expect(doc.embeddingShadow).toEqual([0.2, 0.3]);
+  expect(shadow.accepts({})).toBe(false);
 });

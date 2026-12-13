@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { startEmbeddingRefresh } from "./services/catalog.embeddings.js";
+import { embedText } from "./services/ai.service.js";
 import mongoose from "mongoose";
 import http from "http";
 import app from "./app.js";
@@ -54,6 +56,7 @@ if (!process.env.AES_KEY || Buffer.from(process.env.AES_KEY, "utf8").length !== 
   // Initialize Socket.io
   initSocket(server);
   initRefundScheduler();
+  startEmbeddingRefresh(embedText);
 
   server.listen(PORT, "0.0.0.0", () => console.log(`[INFO] Server running on port ${PORT}`));
 

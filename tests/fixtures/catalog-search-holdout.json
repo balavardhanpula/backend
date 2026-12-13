@@ -1,0 +1,132 @@
+[
+  {
+    "type": "close",
+    "query": "Galaxy S26 Ultra by Samsung",
+    "expected": ["samsung-galaxy-s26-ultra"]
+  },
+  {
+    "type": "close",
+    "query": "Apple Macbook Air M5 13 inch",
+    "expected": ["apple-macbook-air-13-m5"]
+  },
+  {
+    "type": "close",
+    "query": "OnePlus 15R smartphone",
+    "expected": ["oneplus-15r"]
+  },
+  {
+    "type": "unrelated",
+    "query": "violin bow rosin",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "garden compost bin",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "kayak paddle",
+    "expected": []
+  },
+  {
+    "type": "model",
+    "query": "Samsung 2 ton inverter",
+    "expected": ["samsung-2-ton-3-star-bespoke-ai-inverter-split-ac"]
+  },
+  {
+    "type": "model",
+    "query": "boAt 702 ANC",
+    "expected": ["boat-airdopes-prime-702-anc"]
+  },
+  {
+    "type": "model",
+    "query": "CMF headphones pro",
+    "expected": ["cmf-headphone-pro"]
+  },
+  {
+    "type": "model",
+    "query": "Campus Prove trainers",
+    "expected": ["campus-prove-running-shoes"]
+  },
+  {
+    "type": "model",
+    "query": "Bombay air trimmer",
+    "expected": ["bombay-shaving-company-air-trimmer"]
+  },
+  {
+    "type": "model",
+    "query": "Royal stand mixer",
+    "expected": ["agaro-royal-stand-mixer-1000w"]
+  },
+  {
+    "type": "model",
+    "query": "14 inch macbook pro M5",
+    "expected": ["apple-macbook-pro-14-m5"]
+  },
+  {
+    "type": "model",
+    "query": "S3407 vivobook",
+    "expected": ["asus-vivobook-s14-s3407"]
+  },
+  {
+    "type": "model",
+    "query": "iPhone 18 Pro Max",
+    "expected": ["apple-iphone-18-pro-max"]
+  },
+  {
+    "type": "model",
+    "query": "LG UltraFine 27US550",
+    "expected": ["lg-27-inch-4k-uhd-ultrafine-ips-monitor-27us550-w"]
+  },
+  {
+    "type": "model",
+    "query": "bottom mount fridge 458 L",
+    "expected": ["samsung-458-l-bespoke-ai-bottom-mount-refrigerator-rb45dg6005b1"]
+  },
+  {
+    "type": "model",
+    "query": "rice gel Mamaearth",
+    "expected": ["mamaearth-rice-hydra-burst-gel-moisturizer"]
+  },
+  {
+    "type": "model",
+    "query": "black rice jelly serum",
+    "expected": ["plum-black-rice-niacinamide-txa-jelly-serum"]
+  },
+  {
+    "type": "model",
+    "query": "steel gym shaker bottle",
+    "expected": ["boldfit-steel-shaker-bottle"]
+  },
+  {
+    "type": "model",
+    "query": "OnePlus Pad 3",
+    "expected": ["oneplus-pad-3"]
+  },
+  {
+    "type": "model",
+    "query": "Pixel Watch fourth generation",
+    "expected": ["google-pixel-watch-4"]
+  },
+  {
+    "type": "unrelated",
+    "query": "flute cleaning kit",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "dog biscuits",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "marble chess set",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "sleeping bag for trekking",
+    "expected": []
+  }
+]

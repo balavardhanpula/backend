@@ -1,9 +1,29 @@
 [
-  { "type": "exact-name", "query": "OnePlus 15R", "expected": ["oneplus-15r"] },
-  { "type": "exact-name", "query": "Galaxy S26 Ultra", "expected": ["samsung-galaxy-s26-ultra"] },
-  { "type": "exact-name", "query": "iPhone 16", "expected": ["apple-iphone-16"] },
-  { "type": "exact-name", "query": "AirPods Pro 3", "expected": ["apple-airpods-pro-3"] },
-  { "type": "exact-name", "query": "Legion 5 laptop", "expected": ["lenovo-legion-5-gen-10-amd"] },
+  {
+    "type": "exact-name",
+    "query": "OnePlus 15R",
+    "expected": ["oneplus-15r"]
+  },
+  {
+    "type": "exact-name",
+    "query": "Galaxy S26 Ultra",
+    "expected": ["samsung-galaxy-s26-ultra"]
+  },
+  {
+    "type": "exact-name",
+    "query": "iPhone 16",
+    "expected": ["apple-iphone-16"]
+  },
+  {
+    "type": "exact-name",
+    "query": "AirPods Pro 3",
+    "expected": ["apple-airpods-pro-3"]
+  },
+  {
+    "type": "exact-name",
+    "query": "Legion 5 laptop",
+    "expected": ["lenovo-legion-5-gen-10-amd"]
+  },
   {
     "type": "exact-name",
     "query": "Odyssey G5 curved monitor",
@@ -12,12 +32,22 @@
       "samsung-27-inch-odyssey-qd-oled-g5-gaming-monitor"
     ]
   },
-  { "type": "typo", "query": "macbok air m5", "expected": ["apple-macbook-air-13-m5"] },
-  { "type": "typo", "query": "boat nirvanna earbuds", "expected": ["boat-nirvana-zenith-pro"] },
+  {
+    "type": "typo",
+    "query": "macbok air m5",
+    "expected": ["apple-macbook-air-13-m5"]
+  },
+  {
+    "type": "typo",
+    "query": "boat nirvanna earbuds",
+    "expected": ["boat-nirvana-zenith-pro"]
+  },
   {
     "type": "intent",
     "query": "phone with the biggest battery that lasts two days",
-    "filters": { "category": "mobiles" },
+    "filters": {
+      "category": "mobiles"
+    },
     "expected": [
       "oppo-find-x10-pro-max",
       "oneplus-15r",
@@ -31,7 +61,9 @@
   {
     "type": "intent",
     "query": "noise cancelling earbuds for flights",
-    "filters": { "category": "audio" },
+    "filters": {
+      "category": "audio"
+    },
     "expected": [
       "bose-quietcomfort-ultra-earbuds-2",
       "apple-airpods-pro-3",
@@ -44,7 +76,9 @@
   {
     "type": "intent",
     "query": "something to remove tan and brighten my face",
-    "filters": { "category": "skincare" },
+    "filters": {
+      "category": "skincare"
+    },
     "expected": [
       "mamaearth-ubtan-face-wash",
       "dot-and-key-strawberry-bright-niacinamide-serum",
@@ -54,13 +88,17 @@
   {
     "type": "intent",
     "query": "home workout equipment for strength training",
-    "filters": { "category": "sports" },
+    "filters": {
+      "category": "sports"
+    },
     "expected": ["boldfit-prolift-adjustable-weight-bench", "boldfit-titangrip-pull-up-bar"]
   },
   {
     "type": "intent",
     "query": "traditional outfit for a wedding",
-    "filters": { "category": "fashion-women" },
+    "filters": {
+      "category": "fashion-women"
+    },
     "expected": [
       "libas-mustard-floral-applique-tissue-saree",
       "suta-dhani-moumita-lime-green-viscose-saree",
@@ -70,7 +108,9 @@
   {
     "type": "intent",
     "query": "beard care kit",
-    "filters": { "category": "grooming" },
+    "filters": {
+      "category": "grooming"
+    },
     "expected": [
       "beardo-godfather-beard-oil",
       "beardo-prive-irish-royale-beard-wash",
@@ -80,13 +120,18 @@
   {
     "type": "intent",
     "query": "cook crispy snacks with less oil",
-    "filters": { "category": "kitchen-appliances" },
+    "filters": {
+      "category": "kitchen-appliances"
+    },
     "expected": ["agaro-galaxy-digital-air-fryer-4-5-l"]
   },
   {
     "type": "price-bound",
     "query": "gaming monitor",
-    "filters": { "category": "monitors", "maxPrice": 15000 },
+    "filters": {
+      "category": "monitors",
+      "maxPrice": 15000
+    },
     "expected": [
       "lg-27-inch-ultragear-fhd-180hz-gaming-monitor-27gs60f-b",
       "samsung-24-inch-odyssey-g3-g30h-fhd-200hz-gaming-monitor",
@@ -96,37 +141,54 @@
   {
     "type": "price-bound",
     "query": "5G phone with big battery",
-    "filters": { "category": "mobiles", "maxPrice": 35000, "minBatteryMah": 6000 },
+    "filters": {
+      "category": "mobiles",
+      "maxPrice": 35000,
+      "minBatteryMah": 6000
+    },
     "expected": ["oneplus-nord-ce6-lite", "oppo-a6-pro-5g"]
   },
   {
     "type": "price-bound",
     "query": "smartwatch with calling",
-    "filters": { "category": "wearables", "maxPrice": 5000 },
+    "filters": {
+      "category": "wearables",
+      "maxPrice": 5000
+    },
     "expected": ["fire-boltt-ninja-call-pro-max", "boat-wave-sigma-3-curv", "boat-ultima-aeris"]
   },
   {
     "type": "price-bound",
     "query": "laptop for college students",
-    "filters": { "category": "laptops", "maxPrice": 70000 },
+    "filters": {
+      "category": "laptops",
+      "maxPrice": 70000
+    },
     "expected": ["asus-vivobook-go-15-oled-e1504f", "hp-omnibook-3-14"]
   },
   {
     "type": "price-bound",
     "query": "4K smart TV",
-    "filters": { "category": "tvs", "maxPrice": 40000 },
+    "filters": {
+      "category": "tvs",
+      "maxPrice": 40000
+    },
     "expected": ["samsung-43-inch-crystal-uhd-u7900h-4k-smart-tv"]
   },
   {
     "type": "category",
     "query": "tablet with a big battery for movies",
-    "filters": { "category": "tablets" },
+    "filters": {
+      "category": "tablets"
+    },
     "expected": ["oneplus-pad-go-2", "oppo-pad-5"]
   },
   {
     "type": "category",
     "query": "front load washing machine",
-    "filters": { "category": "appliances" },
+    "filters": {
+      "category": "appliances"
+    },
     "expected": [
       "samsung-9-kg-ai-ecobubble-front-load-washing-machine-ww90dg5u24ax",
       "samsung-7-kg-5-star-front-load-washing-machine-ww70fg4s02ax"
@@ -135,13 +197,705 @@
   {
     "type": "category",
     "query": "men's slim fit jeans",
-    "filters": { "category": "fashion-men" },
+    "filters": {
+      "category": "fashion-men"
+    },
     "expected": ["levis-511-slim-fit-commuter-jeans", "red-tape-grey-straight-fit-stretch-jeans"]
   },
   {
     "type": "category",
     "query": "running shoes for women",
-    "filters": { "category": "fashion-women" },
+    "filters": {
+      "category": "fashion-women"
+    },
     "expected": ["campus-noor-plus-women-s-running-shoes", "campus-azura-women-s-sneakers"]
+  },
+  {
+    "type": "model",
+    "query": "WindFree split AC 1.5 ton 3 star",
+    "expected": ["samsung-1-5-ton-3-star-bespoke-ai-windfree-inverter-split-ac"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Samsung 5 star 1.5 ton AC up to ₹53000",
+    "expected": ["samsung-1-5-ton-5-star-bespoke-ai-inverter-split-ac"],
+    "filters": {
+      "maxPrice": 53000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "1 tno bespoke AC",
+    "expected": ["samsung-1-ton-3-star-bespoke-ai-inverter-split-ac"]
+  },
+  {
+    "type": "model",
+    "query": "Apple AirPods fifth generation",
+    "expected": ["apple-airpods-5"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Airpods Max over ear up to ₹75000",
+    "expected": ["apple-airpods-max"],
+    "filters": {
+      "maxPrice": 75000
+    }
+  },
+  {
+    "type": "model",
+    "query": "Rockerz 351 noise cancelling",
+    "expected": ["boat-rockerz-351-anc"]
+  },
+  {
+    "type": "price-bound",
+    "query": "QuietComfort Ultra earbuds second gen up to ₹23000",
+    "expected": ["bose-quietcomfort-ultra-earbuds-2"],
+    "filters": {
+      "maxPrice": 23000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "Bsoe Ultra headphones 2",
+    "expected": ["bose-quietcomfort-ultra-headphones-2"]
+  },
+  {
+    "type": "model",
+    "query": "Bose open earbuds",
+    "expected": ["bose-ultra-open-earbuds"]
+  },
+  {
+    "type": "model",
+    "query": "CMF Buds Pro 2",
+    "expected": ["cmf-buds-pro-2"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Nothing Ear (a) up to ₹8000",
+    "expected": ["nothing-ear-a"],
+    "filters": {
+      "maxPrice": 8000
+    }
+  },
+  {
+    "type": "model",
+    "query": "OnePlus Buds 4",
+    "expected": ["oneplus-buds-4"]
+  },
+  {
+    "type": "model",
+    "query": "one plus buds pro 3",
+    "expected": ["oneplus-buds-pro-3"]
+  },
+  {
+    "type": "model",
+    "query": "Nord buds 4 pro",
+    "expected": ["oneplus-nord-buds-4-pro"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Enco Air5 Pro up to ₹5000",
+    "expected": ["oppo-enco-air5-pro"],
+    "filters": {
+      "maxPrice": 5000
+    }
+  },
+  {
+    "type": "model",
+    "query": "Campus Azura sneakers",
+    "expected": ["campus-azura-women-s-sneakers"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Campus Luck up to ₹2000",
+    "expected": ["campus-luck-sneakers"],
+    "filters": {
+      "maxPrice": 2000
+    }
+  },
+  {
+    "type": "model",
+    "query": "Rake running shoe",
+    "expected": ["campus-rake-running-shoes"]
+  },
+  {
+    "type": "model",
+    "query": "Giva pearl earrings",
+    "expected": ["giva-golden-eva-pearl-drop-earrings"]
+  },
+  {
+    "type": "price-bound",
+    "query": "golden choker Giva up to ₹21000",
+    "expected": ["giva-golden-grove-choker-necklace"],
+    "filters": {
+      "maxPrice": 21000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "oixdised everyday bangle",
+    "expected": ["giva-oxidised-silver-everyday-bangle"]
+  },
+  {
+    "type": "model",
+    "query": "Giva interlocked ring",
+    "expected": ["giva-silver-triple-interlocked-ring"]
+  },
+  {
+    "type": "model",
+    "query": "Levi 501 jeans",
+    "expected": ["levis-501-original-fit-jeans"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Levis linen checked shirt up to ₹5000",
+    "expected": ["levis-checkered-slim-fit-redloop-linen-shirt"],
+    "filters": {
+      "maxPrice": 5000
+    }
+  },
+  {
+    "type": "model",
+    "query": "sage polo Levis",
+    "expected": ["levis-solid-sage-interlock-polo-t-shirt"]
+  },
+  {
+    "type": "model",
+    "query": "pull on chinos",
+    "expected": ["levis-tapered-fit-pull-on-chinos"]
+  },
+  {
+    "type": "model",
+    "query": "318 shaping jeans",
+    "expected": ["levis-women-s-318-shaping-wide-leg-jeans"]
+  },
+  {
+    "type": "price-bound",
+    "query": "fit flare levis dress up to ₹6000",
+    "expected": ["levis-women-s-fit-and-flare-western-dress"],
+    "filters": {
+      "maxPrice": 6000
+    }
+  },
+  {
+    "type": "model",
+    "query": "Beardo godfather oil",
+    "expected": ["beardo-godfather-beard-oil"]
+  },
+  {
+    "type": "price-bound",
+    "query": "stronghold styling wax up to ₹1000",
+    "expected": ["beardo-hair-wax-xxtra-stronghold-crystal-wax"],
+    "filters": {
+      "maxPrice": 1000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "Iirsh Royale wash",
+    "expected": ["beardo-prive-irish-royale-beard-wash"]
+  },
+  {
+    "type": "model",
+    "query": "11 in 1 grooming trimmer",
+    "expected": ["bombay-shaving-company-power-groomer-11-in-1-trimmer"]
+  },
+  {
+    "type": "model",
+    "query": "Sensi razor 12 blades",
+    "expected": ["bombay-shaving-company-sensi-smart-3-razor-with-12-blades"]
+  },
+  {
+    "type": "model",
+    "query": "1.8L Agaro kettle",
+    "expected": ["agaro-elegant-electric-kettle-1-8-l"]
+  },
+  {
+    "type": "typo",
+    "query": "Rgeency 12 litre fryer oven",
+    "expected": ["agaro-regency-air-fryer-oven-12-l-1800w"]
+  },
+  {
+    "type": "model",
+    "query": "24 cm iron frying pan",
+    "expected": ["wonderchef-ferro-enamelled-cast-iron-fry-pan-24-cm"]
+  },
+  {
+    "type": "model",
+    "query": "3.2L Wonderchef casserole",
+    "expected": ["wonderchef-premium-tri-ply-stainless-steel-casserole-3-2-l"]
+  },
+  {
+    "type": "price-bound",
+    "query": "tri ply 22cm pan up to ₹2000",
+    "expected": ["wonderchef-premium-tri-ply-stainless-steel-fry-pan-22-cm"],
+    "filters": {
+      "maxPrice": 2000
+    }
+  },
+  {
+    "type": "price-bound",
+    "query": "15 inch M5 MacBook Air up to ₹180000",
+    "expected": ["apple-macbook-air-15-m5"],
+    "filters": {
+      "maxPrice": 180000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "mcabook neo",
+    "expected": ["apple-macbook-neo"]
+  },
+  {
+    "type": "model",
+    "query": "M5 pro macbook 16 inch",
+    "expected": ["apple-macbook-pro-16-m5"]
+  },
+  {
+    "type": "model",
+    "query": "TP3407 convertible",
+    "expected": ["asus-vivobook-14-flip-tp3407"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Vivobook X1607 up to ₹89000",
+    "expected": ["asus-vivobook-16-x1607"],
+    "filters": {
+      "maxPrice": 89000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "Vviobook X1607Q",
+    "expected": ["asus-vivobook-16-x1607q"]
+  },
+  {
+    "type": "model",
+    "query": "S5406 OLED notebook",
+    "expected": ["asus-vivobook-s14-oled-s5406"]
+  },
+  {
+    "type": "price-bound",
+    "query": "S3407Q laptop up to ₹93000",
+    "expected": ["asus-vivobook-s14-s3407q"],
+    "filters": {
+      "maxPrice": 93000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "S3607 lpatop",
+    "expected": ["asus-vivobook-s16-s3607"]
+  },
+  {
+    "type": "model",
+    "query": "OMEN gaming laptop 16",
+    "expected": ["hp-omen-16"]
+  },
+  {
+    "type": "price-bound",
+    "query": "iPhone 17 up to ₹100000",
+    "expected": ["apple-iphone-17"],
+    "filters": {
+      "maxPrice": 100000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "ihpone 17e",
+    "expected": ["apple-iphone-17e"]
+  },
+  {
+    "type": "model",
+    "query": "iPhone Air",
+    "expected": ["apple-iphone-air"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Apple Duo phone up to ₹300000",
+    "expected": ["apple-iphone-duo"],
+    "filters": {
+      "maxPrice": 300000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "Pxiel 10a",
+    "expected": ["google-pixel-10a"]
+  },
+  {
+    "type": "model",
+    "query": "Google foldable Pixel 11",
+    "expected": ["google-pixel-11-pro-fold"]
+  },
+  {
+    "type": "model",
+    "query": "Pixel 11 Pro XL",
+    "expected": ["google-pixel-11-pro-xl"]
+  },
+  {
+    "type": "typo",
+    "query": "CFM Phone 2 pro",
+    "expected": ["nothing-cmf-phone-2-pro"]
+  },
+  {
+    "type": "model",
+    "query": "Nothing Phone 3",
+    "expected": ["nothing-phone-3"]
+  },
+  {
+    "type": "model",
+    "query": "Nothing 3a lite",
+    "expected": ["nothing-phone-3a-lite"]
+  },
+  {
+    "type": "model",
+    "query": "Nothing 4a pro",
+    "expected": ["nothing-phone-4a-pro"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Benq EX270QM up to ₹60000",
+    "expected": ["benq-mobiuz-ex270qm"],
+    "filters": {
+      "maxPrice": 60000
+    }
+  },
+  {
+    "type": "model",
+    "query": "LG 24MS550",
+    "expected": ["lg-24-inch-fhd-ips-monitor-24ms550-b"]
+  },
+  {
+    "type": "model",
+    "query": "LG curved 32GS60QC",
+    "expected": ["lg-32-inch-ultragear-qhd-180hz-curved-gaming-monitor-32gs60qc-b"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Samsung 22 inch screen up to ₹7000",
+    "expected": ["samsung-22-inch-fhd-monitor"],
+    "filters": {
+      "maxPrice": 7000
+    }
+  },
+  {
+    "type": "model",
+    "query": "223 litre single door fridge",
+    "expected": ["samsung-223-l-single-door-refrigerator-rr24h2823uz"]
+  },
+  {
+    "type": "price-bound",
+    "query": "236L convertible fridge up to ₹35000",
+    "expected": ["samsung-236-l-convertible-double-door-refrigerator-rt40h28u2pr"],
+    "filters": {
+      "maxPrice": 35000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "396 L bsepoke fridge",
+    "expected": ["samsung-396-l-bespoke-ai-double-door-refrigerator-rt41hg6a42sl"]
+  },
+  {
+    "type": "model",
+    "query": "strawberry niacinamide serum",
+    "expected": ["dot-and-key-strawberry-bright-niacinamide-serum"]
+  },
+  {
+    "type": "price-bound",
+    "query": "tinted sunscreen strawberry up to ₹1000",
+    "expected": ["dot-and-key-strawberry-dew-tinted-sunscreen"],
+    "filters": {
+      "maxPrice": 1000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "wtaermelon moisturizer",
+    "expected": ["dot-and-key-watermelon-gel-moisturizer"]
+  },
+  {
+    "type": "model",
+    "query": "ubtan cleanser Mamaearth",
+    "expected": ["mamaearth-ubtan-face-wash"]
+  },
+  {
+    "type": "model",
+    "query": "Mamaearth vitamin C wash",
+    "expected": ["mamaearth-vitamin-c-face-wash"]
+  },
+  {
+    "type": "typo",
+    "query": "10% naicinamide Minimalist",
+    "expected": ["minimalist-niacinamide-10-serum"]
+  },
+  {
+    "type": "model",
+    "query": "16 percent ferulic serum",
+    "expected": ["minimalist-vitamin-c-e-ferulic-16-serum"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Plum toner green tea up to ₹1000",
+    "expected": ["plum-green-tea-pore-tightening-toner"],
+    "filters": {
+      "maxPrice": 1000
+    }
+  },
+  {
+    "type": "model",
+    "query": "Reequil hyaluronic moisturiser",
+    "expected": ["reequil-ceramide-hyaluronic-moisturiser"]
+  },
+  {
+    "type": "model",
+    "query": "Reequil oil free gel",
+    "expected": ["reequil-oil-free-mattifying-gel-moisturiser"]
+  },
+  {
+    "type": "model",
+    "query": "Reequil oxybenzone free sunscreen",
+    "expected": ["reequil-oxybenzone-omc-free-sunscreen"]
+  },
+  {
+    "type": "model",
+    "query": "Boldfit butterfly mat",
+    "expected": ["boldfit-butterfly-body-alignment-yoga-mat"]
+  },
+  {
+    "type": "price-bound",
+    "query": "foam roller for stretching up to ₹1000",
+    "expected": ["boldfit-foam-roller-elite"],
+    "filters": {
+      "maxPrice": 1000
+    }
+  },
+  {
+    "type": "model",
+    "query": "iPad A16",
+    "expected": ["apple-ipad-a16"]
+  },
+  {
+    "type": "price-bound",
+    "query": "iPad Air M4 up to ₹90000",
+    "expected": ["apple-ipad-air-m4"],
+    "filters": {
+      "maxPrice": 90000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "iaPd Pro M5",
+    "expected": ["apple-ipad-pro-m5"]
+  },
+  {
+    "type": "model",
+    "query": "OnePlus pad lite",
+    "expected": ["oneplus-pad-lite"]
+  },
+  {
+    "type": "model",
+    "query": "LG 32LB650B",
+    "expected": ["lg-32-inch-fhd-ai-smart-tv-32lb650b"]
+  },
+  {
+    "type": "price-bound",
+    "query": "LG 32LB655B up to ₹19000",
+    "expected": ["lg-32-inch-fhd-ai-smart-tv-32lb655b"],
+    "filters": {
+      "maxPrice": 19000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "H4520 Smasung TV",
+    "expected": ["samsung-32-inch-hd-h4520-smart-tv"]
+  },
+  {
+    "type": "model",
+    "query": "F5600F television",
+    "expected": ["samsung-43-inch-f5600f-fhd-smart-tv"]
+  },
+  {
+    "type": "model",
+    "query": "QN70H Neo QLED",
+    "expected": ["samsung-43-inch-neo-qled-qn70h-4k-smart-tv"]
+  },
+  {
+    "type": "price-bound",
+    "query": "43 inch Q8F up to ₹48000",
+    "expected": ["samsung-43-inch-qled-q8f-4k-smart-tv"],
+    "filters": {
+      "maxPrice": 48000
+    }
+  },
+  {
+    "type": "price-bound",
+    "query": "7 kg Samsung top loading up to ₹18000",
+    "expected": ["samsung-7-kg-ecobubble-top-load-washing-machine-wa70bg4441yy"],
+    "filters": {
+      "maxPrice": 18000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "smei automatic washer 7kg",
+    "expected": ["samsung-7-kg-semi-automatic-washing-machine-wt70c3000rr"]
+  },
+  {
+    "type": "model",
+    "query": "Apple Watch SE third generation",
+    "expected": ["apple-watch-se-3"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Apple Series 12 watch up to ₹57000",
+    "expected": ["apple-watch-series-12"],
+    "filters": {
+      "maxPrice": 57000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "Wtach Ultra 4",
+    "expected": ["apple-watch-ultra-4"]
+  },
+  {
+    "type": "model",
+    "query": "Ultima Vogue 2",
+    "expected": ["boat-ultima-vogue-2"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Fire Boltt Hunter up to ₹2000",
+    "expected": ["fire-boltt-hunter"],
+    "filters": {
+      "maxPrice": 2000
+    }
+  },
+  {
+    "type": "model",
+    "query": "Phoenix Ultra wearable",
+    "expected": ["fire-boltt-phoenix-ultra"]
+  },
+  {
+    "type": "model",
+    "query": "Fitbit air",
+    "expected": ["google-fitbit-air"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Pixel Watch fifth generation up to ₹43000",
+    "expected": ["google-pixel-watch-5"],
+    "filters": {
+      "maxPrice": 43000
+    }
+  },
+  {
+    "type": "typo",
+    "query": "Cloorfit Ultra 4",
+    "expected": ["noise-colorfit-ultra-4"]
+  },
+  {
+    "type": "model",
+    "query": "Noise pro 6r",
+    "expected": ["noise-pro-6r"]
+  },
+  {
+    "type": "model",
+    "query": "Galaxy Watch Ultra2",
+    "expected": ["samsung-galaxy-watch-ultra2"]
+  },
+  {
+    "type": "price-bound",
+    "query": "Galaxy Watch9 up to ₹38000",
+    "expected": ["samsung-galaxy-watch9"],
+    "filters": {
+      "maxPrice": 38000
+    }
+  },
+  {
+    "type": "unrelated",
+    "query": "ceramic plant pots",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "acoustic guitar strings",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "reusable lunchbox",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "stroller for twins",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "watercolour paint brushes",
+    "expected": []
+  },
+  {
+    "type": "unrelated",
+    "query": "mahogany dining table",
+    "expected": []
+  },
+  {
+    "type": "impossible",
+    "query": "Samsung phone under ₹100",
+    "filters": {
+      "brand": "Samsung",
+      "maxPrice": 99
+    },
+    "expected": []
+  },
+  {
+    "type": "impossible",
+    "query": "iPhone 16 under ₹500",
+    "filters": {
+      "category": "mobiles",
+      "maxPrice": 499
+    },
+    "expected": []
+  },
+  {
+    "type": "impossible",
+    "query": "laptop 128 GB RAM up to ₹2000",
+    "filters": {
+      "maxPrice": 2000,
+      "minRamGB": 128
+    },
+    "expected": []
+  },
+  {
+    "type": "impossible",
+    "query": "5G smartphone up to ₹200",
+    "filters": {
+      "maxPrice": 200,
+      "is5G": true
+    },
+    "expected": []
+  },
+  {
+    "type": "impossible",
+    "query": "tablet with 29000 mAh battery",
+    "filters": {
+      "minBatteryMah": 29000
+    },
+    "expected": []
+  },
+  {
+    "type": "impossible",
+    "query": "Sony headphones up to ₹20",
+    "filters": {
+      "brand": "Sony",
+      "maxPrice": 20
+    },
+    "expected": []
   }
 ]

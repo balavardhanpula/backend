@@ -1,4 +1,5 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { searchAi, CHAT_MODEL } from "./aiProvider.js";
+import { embedding, generate } from "./gemini.js";
 import crypto from "crypto";
 import redis from "../utils/redis.js";
 import { chatTurn, rankStoredTurn } from "./aiSearch.js";
@@ -9,38 +10,6 @@ dotenv.config();
 
 if (!process.env.GEMINI_API_KEY) {
   console.error("Error: GEMINI_API_KEY is missing in .env file");
-}
-
-const EMBEDDING_MODEL = process.env.GEMINI_EMBEDDING_MODEL || "gemini-embedding-001";
-const EMBEDDING_DIM = Number(process.env.EMBEDDING_DIM || 768);
-
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-
-const embeddingModel = genAI.getGenerativeModel({ model: EMBEDDING_MODEL });
-
-// Using the "lite" alias rather than a pinned version: gemini-2.5-flash has
-// only a 20 requests/day free-tier cap (shared across chat, query expansion,
-// review summaries, and search parsing - was getting exhausted fast), and
-// lite-tier models carry a materially higher free daily quota by design.
-// The "-latest" alias also avoids re-breaking when Google deprecates a
-// specific pinned version (already happened once this session to
-// gemini-2.0-flash-lite/gemini-2.5-flash-lite).
-const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || "gemini-flash-lite-latest";
-const chatModel = genAI.getGenerativeModel({
-  model: CHAT_MODEL,
-  generationConfig: {
-    responseMimeType: "application/json",
-  },
-});
-
-// Timeout helper
-const AI_TIMEOUT_MS = 10000;
-
-function withTimeout(promise, ms = AI_TIMEOUT_MS) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error("AI request timed out")), ms)),
-  ]);
 }
 
 // Circuit breaker
@@ -65,6 +34,7 @@ function recordSuccess() {
 
 const FALLBACK_RESPONSE = {
   structured: {
+    outcome: "unavailable",
     response: {
       summary: "AI assistant is temporarily unavailable. Please use the search bar instead.",
       points: [],
@@ -74,26 +44,7 @@ const FALLBACK_RESPONSE = {
   products: [],
 };
 
-async function embedText(text, taskType) {
-  const payload = {
-    content: { parts: [{ text: String(text || "").trim() }] },
-    ...(taskType ? { taskType } : {}),
-  };
-
-  if (Number.isFinite(EMBEDDING_DIM) && EMBEDDING_DIM > 0) {
-    payload.outputDimensionality = EMBEDDING_DIM;
-  }
-
-  const result = await withTimeout(embeddingModel.embedContent(payload));
-  const vector = result?.embedding?.values;
-
-  if (!Array.isArray(vector) || vector.length === 0) {
-    throw new Error("Embedding generation returned an empty vector");
-  }
-
-  return vector;
-}
-
+export const embedText = (text, taskType) => embedding(text, taskType);
 const SORT_VALUES = new Set(["price_asc", "price_desc", "rating_desc", "newest"]);
 
 /**
@@ -124,9 +75,7 @@ export async function parseSearchQuery(nlQuery, categories) {
     }
   `;
 
-  const result = await withTimeout(chatModel.generateContent(prompt));
-  const parsed = JSON.parse(result.response.text());
-
+  const parsed = await generate(prompt, { model: CHAT_MODEL, label: "parse" });
   const category =
     typeof parsed.category === "string" && slugs.includes(parsed.category) ? parsed.category : null;
   const sort = SORT_VALUES.has(parsed.sort) ? parsed.sort : null;
@@ -136,85 +85,12 @@ export async function parseSearchQuery(nlQuery, categories) {
   return {
     q: typeof parsed.q === "string" ? parsed.q.trim() : "",
     category,
-    minPrice: positiveOrNull(Number(parsed.minPrice)),
-    maxPrice: positiveOrNull(Number(parsed.maxPrice)),
-    minRating: clampRating(Number(parsed.minRating)),
+    minPrice: positiveOrNull(parsed.minPrice),
+    maxPrice: positiveOrNull(parsed.maxPrice),
+    minRating: clampRating(parsed.minRating),
     sort,
   };
 }
-
-// Model calls for the catalog chat (services/aiSearch.js). Catalog documents were
-// embedded as RETRIEVAL_DOCUMENT, so queries use the matching RETRIEVAL_QUERY task type.
-// The intent and answer calls are short JSON tasks and should not spend time "thinking".
-// Gemini 3 models (e.g. gemini-3.5-flash-lite) already default to minimal thinking and reject the
-// 2.5-era thinkingBudget field, so it is only sent to 2.5 models. AI_V2_MODEL picks a different
-// model for these calls; AI_V2_TIMEOUT_MS bounds each one.
-const SEARCH_MODEL = process.env.AI_V2_MODEL || CHAT_MODEL;
-const SEARCH_TIMEOUT_MS = Number(process.env.AI_V2_TIMEOUT_MS || 7000);
-// AI_V2_THINKING_LEVEL ("minimal" | "low" | ...) sets thinkingConfig.thinkingLevel for Gemini 3 models.
-const SEARCH_THINKING_LEVEL = process.env.AI_V2_THINKING_LEVEL || "";
-const fastModel = (thinking) =>
-  genAI.getGenerativeModel({
-    model: SEARCH_MODEL,
-    generationConfig: {
-      responseMimeType: "application/json",
-      temperature: 0.2,
-      ...(!thinking
-        ? { thinkingConfig: { thinkingBudget: 0 } }
-        : SEARCH_THINKING_LEVEL
-          ? { thinkingConfig: { thinkingLevel: SEARCH_THINKING_LEVEL } }
-          : {}),
-    },
-  });
-let thinkingOffSupported = /gemini-2\.5/.test(SEARCH_MODEL);
-let fast = fastModel(!thinkingOffSupported);
-
-// Runs one call and logs how long Gemini really took, including calls we stopped waiting for,
-// plus token usage (thoughtsTokenCount shows whether the model spent time thinking).
-async function timedCall(prompt, label, timeoutMs = SEARCH_TIMEOUT_MS) {
-  const started = Date.now();
-  const call = fast.generateContent(prompt);
-  call
-    .then((r) => {
-      const u = r.response?.usageMetadata || {};
-      console.log(
-        `[aiSearch] gemini ${label} ${SEARCH_MODEL} ${Date.now() - started}ms`,
-        JSON.stringify({
-          prompt: u.promptTokenCount,
-          output: u.candidatesTokenCount,
-          thoughts: u.thoughtsTokenCount,
-          finish: r.response?.candidates?.[0]?.finishReason,
-        })
-      );
-    })
-    .catch((err) =>
-      console.warn(
-        `[aiSearch] gemini ${label} ${SEARCH_MODEL} failed after ${Date.now() - started}ms: ${err.message}`
-      )
-    );
-  return JSON.parse((await withTimeout(call, timeoutMs)).response.text());
-}
-
-async function jsonCall(prompt, label, timeoutMs) {
-  try {
-    return await timedCall(prompt, label, timeoutMs);
-  } catch (err) {
-    // Some models reject thinkingConfig with a bare "400 ... invalid argument"; drop it once and keep going
-    if (thinkingOffSupported && /\b400\b|invalid argument|thinking/i.test(err.message)) {
-      console.warn(`[aiSearch] ${SEARCH_MODEL} rejected thinkingConfig; retrying without it`);
-      thinkingOffSupported = false;
-      fast = fastModel(true);
-      return timedCall(prompt, label, timeoutMs);
-    }
-    throw err;
-  }
-}
-
-const searchAi = {
-  intent: (prompt) => jsonCall(prompt, "intent"),
-  answer: (prompt, opts = {}) => jsonCall(prompt, "answer", opts.timeoutMs),
-  embed: (text) => withTimeout(embedText(text, "RETRIEVAL_QUERY"), SEARCH_TIMEOUT_MS),
-};
 
 // Phase-two state for two-phase answers: the rerank pool, kept in Redis for 10 minutes.
 // The phase-two call may wait longer for the model (AI_V2_RANK_TIMEOUT_MS) because results are already shown.
@@ -233,15 +109,19 @@ const rankStore = {
 };
 
 /** Phase two of a two-phase answer: model picks and reasons, or null when the token is unknown. */
-export async function rankChat(token) {
-  return rankStoredTurn(token, searchAi, rankStore, {
+export async function rankChat(token, progress) {
+  return rankStoredTurn(token, searchAi(progress, getActiveSale), rankStore, {
     timeoutMs: RANK_TIMEOUT_MS,
     sale: await getActiveSale(),
   });
 }
 
 /** Main chat handler with circuit breaker. `twoPhase` returns results first and the model's picks via rankChat. */
-export async function handleChat(message, history = [], { twoPhase = false } = {}) {
+export async function handleChat(
+  message,
+  history = [],
+  { twoPhase = false, preferences = [] } = {}
+) {
   try {
     if (!message) throw new Error("Empty message received");
 
@@ -271,8 +151,8 @@ export async function handleChat(message, history = [], { twoPhase = false } = {
     const result = await chatTurn(
       message,
       history,
-      searchAi,
-      twoPhase ? { store: rankStore, sale } : { sale }
+      searchAi(undefined, getActiveSale),
+      twoPhase ? { store: rankStore, sale, preferences } : { sale, preferences }
     );
     recordSuccess();
     return {
@@ -281,7 +161,7 @@ export async function handleChat(message, history = [], { twoPhase = false } = {
       ...(result.rank ? { rank: result.rank } : {}),
     };
   } catch (error) {
-    console.error("Chat error:", error.message);
+    console.error("Chat request failed");
     recordFailure();
     return FALLBACK_RESPONSE;
   }

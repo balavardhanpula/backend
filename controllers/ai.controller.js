@@ -1,3 +1,7 @@
+import { recordAnswer } from "../services/aiMetrics.js";
+import { issueReceipt } from "../services/aiFeedback.js";
+import { resolveSelection } from "../services/aiSelection.js";
+import { getActiveSale } from "./sale.controller.js";
 import { handleChat, rankChat, parseSearchQuery } from "../services/ai.service.js";
 import { CATEGORY_GROUPS } from "../services/catalog.service.js";
 
@@ -31,9 +35,19 @@ export const chat = async (req, res) => {
     // twoPhase: results come back right after the search, the model's picks via POST /api/ai/chat/rank
     const response = await handleChat(message.trim(), history.slice(-10), {
       twoPhase: req.body.twoPhase === true,
+      ...(Array.isArray(req.body.preferences)
+        ? {
+            preferences: req.body.preferences
+              .slice(0, 4)
+              .filter((p) => typeof p?.brand === "string" && typeof p.category === "string")
+              .map((p) => ({ brand: p.brand.slice(0, 50), category: p.category.slice(0, 50) })),
+          }
+        : {}),
     });
 
     // 4. Return Result
+    recordAnswer(response);
+    if (!response.rank) issueReceipt(res);
     res.json(response);
   } catch (error) {
     console.error("Chat route error:", error);
@@ -52,9 +66,33 @@ export const rankChatTurn = async (req, res) => {
     if (typeof token !== "string" || !/^[0-9a-f-]{36}$/i.test(token)) {
       return res.status(400).json({ error: "Invalid rank token" });
     }
+    if (req.get("Accept") === "application/x-ndjson") {
+      res.set({
+        "Content-Type": "application/x-ndjson",
+        "Cache-Control": "no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      });
+      const send = (event) => {
+        if (!res.destroyed) {
+          res.write(JSON.stringify(event) + "\n");
+          res.flush?.();
+        }
+      };
+      issueReceipt(res);
+      send({ type: "ranking" });
+      const result = await rankChat(token, () => send({ type: "validating" }));
+      recordAnswer(result);
+      if (result) {
+        const { structured, products, reranked, alternatives } = result;
+        send({ type: "answer", structured, products, reranked, alternatives });
+      } else send({ type: "expired" });
+      return res.end();
+    }
     const result = await rankChat(token);
+    recordAnswer(result);
     if (!result)
       return res.status(404).json({ error: "This answer has expired. Please ask again." });
+    issueReceipt(res);
     res.json({
       structured: result.structured,
       products: result.products,
@@ -62,6 +100,10 @@ export const rankChatTurn = async (req, res) => {
     });
   } catch (error) {
     console.error("Chat rank error:", error.message);
+    if (res.headersSent) {
+      recordAnswer({ structured: { outcome: "unavailable" } });
+      return res.end();
+    }
     res.status(503).json({ error: "AI ranking is currently busy." });
   }
 };
@@ -89,3 +131,35 @@ export const parseSearch = async (req, res) => {
     });
   }
 };
+
+export async function chatSelection(req, res) {
+  const { items, question = "" } = req.body || {};
+  if (
+    !Array.isArray(items) ||
+    items.length < 1 ||
+    items.length > 4 ||
+    typeof question !== "string" ||
+    items.some(
+      (i) =>
+        typeof i?.slug !== "string" ||
+        !i.slug ||
+        i.slug.length > 200 ||
+        (i.sku !== undefined && (typeof i.sku !== "string" || !i.sku || i.sku.length > 150))
+    )
+  ) {
+    return res.status(400).json({ message: "Choose one to four valid products." });
+  }
+  try {
+    const result = await resolveSelection(items, question.slice(0, 500), await getActiveSale());
+    if (!result)
+      return res
+        .status(409)
+        .json({ message: "A selected variant is unavailable. Please choose another option." });
+    issueReceipt(res);
+    return res.json(result);
+  } catch {
+    return res
+      .status(503)
+      .json({ message: "Could not verify current product details. Try again." });
+  }
+}

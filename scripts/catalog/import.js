@@ -2,7 +2,8 @@ import path from "path";
 import { fileURLToPath } from "url";
 import mongoose from "mongoose";
 import dotenv from "dotenv";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
+import { embedding, vectors } from "../../services/gemini.js";
 import CatalogProduct from "../../models/CatalogProduct.js";
 import { syncRatings } from "../../services/catalog.ratings.js";
 import {
@@ -28,8 +29,6 @@ import {
 
 dotenv.config();
 
-const EMBEDDING_MODEL = process.env.GEMINI_EMBEDDING_MODEL || "gemini-embedding-001";
-const EMBEDDING_DIM = Number(process.env.EMBEDDING_DIM || 768);
 const DEFAULT_STOCK = Number(process.env.CATALOG_DEFAULT_STOCK || 50);
 const BATCH_DELAY = 100;
 const MAX_RETRIES = 5;
@@ -37,16 +36,11 @@ const MAX_RETRIES = 5;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function makeEmbedder(apiKey = process.env.GEMINI_API_KEY) {
-  const model = new GoogleGenerativeAI(apiKey).getGenerativeModel({ model: EMBEDDING_MODEL });
+  const client = new GoogleGenAI({ apiKey });
   return async (text) => {
-    const payload = { content: { parts: [{ text }] }, taskType: "RETRIEVAL_DOCUMENT" };
-    if (Number.isFinite(EMBEDDING_DIM) && EMBEDDING_DIM > 0)
-      payload.outputDimensionality = EMBEDDING_DIM;
     for (let attempt = 0; ; attempt++) {
       try {
-        const vector = (await model.embedContent(payload))?.embedding?.values;
-        if (!Array.isArray(vector) || !vector.length) throw new Error("empty embedding");
-        return vector;
+        return await embedding(text, "RETRIEVAL_DOCUMENT", { client });
       } catch (err) {
         if (!String(err.message).includes("429") || attempt >= MAX_RETRIES) throw err;
         await sleep(1000 * (attempt + 1));
@@ -72,7 +66,14 @@ export async function runImport({
     (
       await CatalogProduct.find(
         {},
-        { slug: 1, contentHash: 1, searchText: 1, embeddingUpdatedAt: 1 }
+        {
+          slug: 1,
+          contentHash: 1,
+          searchText: 1,
+          embeddingUpdatedAt: 1,
+          embeddingVersion: 1,
+          embeddingShadowVersion: 1,
+        }
       ).lean()
     ).map((p) => [p.slug, p])
   );
@@ -84,7 +85,12 @@ export async function runImport({
     const searchText = buildSearchText(doc);
     // Only the search text is embedded, so image or stock changes don't cost a Gemini call.
     const needsEmbed =
-      embed && (force || !prev?.embeddingUpdatedAt || prev.searchText !== searchText);
+      embed &&
+      (force ||
+        !prev?.embeddingUpdatedAt ||
+        !vectors.accepts(prev) ||
+        (vectors.path === "embedding" && !prev.embeddingVersion && prev.embeddingShadowVersion) ||
+        prev.searchText !== searchText);
 
     if (prev && prev.contentHash === hash && !force && !needsEmbed) {
       stats.skipped++;
@@ -99,16 +105,30 @@ export async function runImport({
     const update = { ...doc, ...derive(doc), searchText, contentHash: hash };
     try {
       if (needsEmbed) {
-        update.embedding = await embed(update.searchText);
+        update[vectors.stamp] = vectors.version;
+        update[vectors.path] = await embed(update.searchText);
         update.embeddingUpdatedAt = new Date();
         stats.embedded++;
         await sleep(embed.delay ?? BATCH_DELAY);
       }
-      await CatalogProduct.updateOne(
-        { slug: doc.slug },
-        { $set: update },
-        { upsert: true, runValidators: true }
-      );
+      const write = { $set: update };
+      if (needsEmbed) write.$unset = { embeddingPending: 1 };
+      else if (prev?.searchText !== searchText) {
+        write.$unset = { embeddingUpdatedAt: 1 };
+        update.embeddingPending = true;
+      }
+      if (prev?.searchText !== searchText) {
+        write.$unset ??= {};
+        for (const field of ["embedding", "embeddingShadow"])
+          if (!needsEmbed || vectors.path !== field) {
+            write.$unset[field] = 1;
+            write.$unset[field + "Version"] = 1;
+          }
+      }
+      await CatalogProduct.updateOne({ slug: doc.slug }, write, {
+        upsert: true,
+        runValidators: true,
+      });
       stats[prev ? "updated" : "created"]++;
     } catch (err) {
       stats.failed++;

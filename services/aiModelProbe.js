@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import CatalogProduct from "../models/CatalogProduct.js";
 import { intentPrompt, answerPrompt, sanitizeIntent, applyRanking } from "./aiSearch.js";
 
@@ -21,20 +21,20 @@ const ROUNDS = 2;
 
 const SAMPLE_MESSAGE = "gaming phone under 40k with big battery";
 
-function withTimeout(promise, ms) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms)),
-  ]);
-}
-
 async function samplePool() {
   return CatalogProduct.find({
     category: "mobiles",
     inStock: true,
     "priceRange.min": { $lte: 40000 },
   })
-    .select({ embedding: 0, specs: 0, description: 0, source: 0, variantOptions: 0 })
+    .select({
+      embedding: 0,
+      embeddingShadow: 0,
+      specs: 0,
+      description: 0,
+      source: 0,
+      variantOptions: 0,
+    })
     .sort({ "keySpecs.batteryMah": -1 })
     .limit(10)
     .lean();
@@ -48,18 +48,21 @@ async function probeModel(genAI, model, pool) {
         task === "intent"
           ? intentPrompt(SAMPLE_MESSAGE, [])
           : answerPrompt(SAMPLE_MESSAGE, pool, []);
-      const m = genAI.getGenerativeModel({
-        model,
-        generationConfig: { responseMimeType: "application/json" },
-      });
       const started = Date.now();
       try {
-        const r = await withTimeout(m.generateContent(prompt), CALL_TIMEOUT_MS);
+        const r = await genAI.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+          },
+        });
         const ms = Date.now() - started;
-        const u = r.response.usageMetadata || {};
+        const u = r.usageMetadata || {};
         let quality;
         try {
-          const json = JSON.parse(r.response.text());
+          const json = JSON.parse(r.text);
           if (task === "intent") {
             const intent = sanitizeIntent(json, SAMPLE_MESSAGE);
             quality = `category=${intent.category} maxPrice=${intent.maxPrice} minBatteryMah=${intent.minBatteryMah}`;
@@ -89,7 +92,7 @@ async function probeModel(genAI, model, pool) {
 }
 
 export async function runModelProbe(setting) {
-  const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+  const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   const models =
     setting && setting !== "1" && setting !== "true"
       ? setting

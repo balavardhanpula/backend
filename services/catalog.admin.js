@@ -1,3 +1,4 @@
+import { invalidateEmbedding } from "./catalog.embeddings.js";
 import CatalogProduct from "../models/CatalogProduct.js";
 import { notifyVariantChange } from "./alerts.service.js";
 import {
@@ -88,6 +89,7 @@ export async function listAdminProducts(query = {}) {
   const [docs, total, summary] = await Promise.all([
     CatalogProduct.find(match, {
       embedding: 0,
+      embeddingShadow: 0,
       searchText: 0,
       specs: 0,
       description: 0,
@@ -181,7 +183,7 @@ export async function updateProductMeta(id, { status, isFeatured }) {
   const p = await CatalogProduct.findByIdAndUpdate(
     id,
     { $set: set },
-    { new: true, projection: { embedding: 0 } }
+    { new: true, projection: { embedding: 0, embeddingShadow: 0 } }
   ).lean();
   if (!p) throw new AdminEditError("Product not found", 404);
   return toAdminRow(p);
@@ -202,7 +204,7 @@ export async function bulkSetStatus({ ids, filter, status }) {
 
 /** Sets price, MRP and/or stock on one variant, keeping priceRange and inStock in step. */
 export async function updateVariant(id, sku, { price, mrp, stock }) {
-  const p = await CatalogProduct.findById(id, { embedding: 0 });
+  const p = await CatalogProduct.findById(id, { embedding: 0, embeddingShadow: 0 });
   if (!p) throw new AdminEditError("Product not found", 404);
   const v = p.variants.find((x) => x.sku === sku);
   if (!v) throw new AdminEditError("Variant not found", 404);
@@ -220,6 +222,7 @@ export async function updateVariant(id, sku, { price, mrp, stock }) {
   const prices = p.variants.map((x) => x.price);
   p.priceRange = { min: Math.min(...prices), max: Math.max(...prices) };
   p.inStock = p.variants.some((x) => (x.stock || 0) > 0);
+  if (v.price !== before.price) invalidateEmbedding(p);
   await p.save();
   // Shoppers watching this variant hear about a lower price or a restock; a failure here must not undo the edit
   await notifyVariantChange(p._id, sku, before, { price: v.price, stock: v.stock || 0 }).catch(
