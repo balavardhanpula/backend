@@ -463,6 +463,70 @@ describe("chatTurn", () => {
     expect(hinglish.products.map((p) => p.sku)).toEqual(selected.map((p) => p.sku));
   });
 
+  it("answers why one displayed pick was listed above another instead of filtering to a brand", async () => {
+    await CatalogProduct.create(
+      doc("cmf-phone-2-pro", {
+        title: "CMF Phone 2 Pro",
+        brand: "Nothing",
+        searchText: "budget phone 120Hz",
+        priceRange: { min: 18999, max: 18999 },
+        keySpecs: { ramGB: 8, batteryMah: 5000, refreshRateHz: 120 },
+      }),
+      doc("vivo-y31-5g", {
+        title: "vivo Y31 5G",
+        brand: "vivo",
+        searchText: "budget phone big battery",
+        priceRange: { min: 19999, max: 19999 },
+        keySpecs: { ramGB: 4, batteryMah: 6500, refreshRateHz: 120 },
+      })
+    );
+    const fake = ai({ query: "phone", category: "mobiles", maxPrice: 19999 }, null);
+    const first = await chatTurn("phones under 20k", [], fake);
+    const titles = first.products.map((p) => p.title);
+    expect(titles).toEqual(expect.arrayContaining(["CMF Phone 2 Pro", "vivo Y31 5G"]));
+    const history = remember(first);
+    for (const question of [
+      "Why u suggested cmf over vivo y31",
+      "Phone under 20k when i asked this question u suggested cmf over vivo y31",
+    ]) {
+      const answer = await chatTurn(question, history, {});
+      expect(answer.structured.outcome).toBe("comparison");
+      expect(answer.products.map((p) => p.title)).toEqual(["CMF Phone 2 Pro", "vivo Y31 5G"]);
+      expect(answer.structured.search.brand).toBeFalsy();
+      const upper = titles.indexOf("CMF Phone 2 Pro") < titles.indexOf("vivo Y31 5G");
+      expect(answer.structured.response.summary).toBe(
+        "I listed " +
+          (upper ? "CMF Phone 2 Pro above vivo Y31 5G" : "vivo Y31 5G above CMF Phone 2 Pro") +
+          " for this search. Here’s how they compare on verified details."
+      );
+      expect(answer.structured.response.points.join(" ")).toMatch(/costs ₹1,000 more/);
+    }
+    const single = await chatTurn("why did you suggest vivo?", history, {});
+    expect(single.structured.outcome).toBe("comparison");
+    expect(single.products[0].title).toBe("vivo Y31 5G");
+    expect(single.products).toHaveLength(2);
+    expect((await chatTurn("cmf or vivo y31?", history, {})).structured.outcome).toBe("comparison");
+    // Asking for more of one brand is still a search
+    const vivo = await chatTurn("show me vivo phones instead", history, fake);
+    expect(vivo.structured.outcome).not.toBe("comparison");
+    expect(vivo.structured.search.brand).toBe("vivo");
+  });
+
+  it("matches a displayed product only by a name that singles it out", async () => {
+    const { namedPicks } = await import("../services/aiSearch.js");
+    const shown = [
+      { ref: 1, title: "Samsung Galaxy S25", brand: "Samsung" },
+      { ref: 2, title: "Samsung Galaxy S26", brand: "Samsung" },
+      { ref: 3, title: "OnePlus 15", brand: "OnePlus" },
+      { ref: 4, title: "OnePlus 15R", brand: "OnePlus" },
+    ];
+    const refs = (m) => namedPicks(m, shown).map((n) => n.ref);
+    expect(refs("why s26 over s25")).toEqual([2, 1]);
+    expect(refs("samsung or galaxy?")).toEqual([]);
+    expect(refs("is oneplus 15 better than 15r")).toEqual([3, 4]);
+    expect(refs("phones under 15k")).toEqual([]);
+  });
+
   it("rechecks stock and never renumbers missing or invalid references", async () => {
     const res = await chatTurn("phones", [], ai({}, null));
     const history = remember(res);
