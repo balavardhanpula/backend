@@ -96,7 +96,7 @@ describe("runImport", () => {
 });
 
 describe("catalog embedding refresh", () => {
-  it("invalidates stale vectors, retries failure, ignores stale responses and skips unchanged text", async () => {
+  it("keeps the active vector until refreshed, retries failure, ignores stale responses and skips unchanged text", async () => {
     const { invalidateEmbedding, refreshEmbeddings } = await import(
       "../services/catalog.embeddings.js"
     );
@@ -113,7 +113,9 @@ describe("catalog embedding refresh", () => {
     invalidateEmbedding(product);
     await product.save();
     const saved = await CatalogProduct.findById(product._id).select("+embedding").lean();
-    expect(saved.embedding).toBeUndefined();
+    // Still searchable by vector while the new embedding is pending
+    expect(saved.embedding).toHaveLength(768);
+    expect(saved.embeddingVersion).toBe("gemini-embedding-001:768:1");
     expect(saved.embeddingPending).toBe(true);
     await refreshEmbeddings(async () => {
       throw new Error("quota");
@@ -127,6 +129,9 @@ describe("catalog embedding refresh", () => {
     await refreshEmbeddings(embed);
     expect(embed).toHaveBeenCalledTimes(2);
     expect(embed).toHaveBeenLastCalledWith("newer text", "RETRIEVAL_DOCUMENT");
+    const refreshed = await CatalogProduct.findById(product._id).select("+embedding").lean();
+    expect(refreshed.embeddingPending).toBeUndefined();
+    expect(refreshed.embedding).toHaveLength(768);
   });
 });
 

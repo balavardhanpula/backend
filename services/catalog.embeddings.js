@@ -2,18 +2,18 @@ import { vectors } from "./gemini.js";
 import CatalogProduct from "../models/CatalogProduct.js";
 import { buildSearchText } from "../scripts/catalog/lib.js";
 
-// Invalidate in the same write as the admin edit. Stock-only changes don't affect the text.
+// Mark in the same write as the admin edit. Stock-only changes don't affect the text.
+// The active vector stays until the refresh replaces it, so the product never drops out of
+// vector search. The inactive slot can't be refreshed here: clear it so reindex rebuilds it.
 export function invalidateEmbedding(product) {
   const text = buildSearchText(product);
   if (product.searchText === text) return;
   product.searchText = text;
-  for (const field of ["embeddingShadow", "embeddingVersion", "embeddingShadowVersion"]) {
+  const inactive = vectors.path === "embedding" ? "embeddingShadow" : "embedding";
+  for (const field of [inactive, inactive + "Version"]) {
     product[field] = undefined;
     product.markModified(field);
   }
-  product.embedding = undefined;
-  product.markModified("embedding");
-  product.embeddingUpdatedAt = undefined;
   product.embeddingPending = true;
 }
 
