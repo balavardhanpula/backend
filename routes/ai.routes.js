@@ -1,3 +1,6 @@
+import { monitor, dashboard } from "../services/aiMetrics.js";
+import { authenticateJWT } from "../middleware/auth.js";
+import { requirePermission } from "../middleware/permissions.js";
 import { answerRequest } from "../services/aiRequest.js";
 import { feedback } from "../services/aiFeedback.js";
 import express from "express";
@@ -9,12 +12,13 @@ const router = express.Router();
 
 // Health Check
 router.get("/health", aiController.getHealth);
+router.get("/metrics", authenticateJWT, requirePermission("settings", "read"), dashboard);
 
 // Chat Endpoint: optionalAuth to identify user, rate limited
-router.post("/chat", optionalAuth, aiChatLimiter, answerRequest, aiController.chat);
+router.post("/chat", optionalAuth, aiChatLimiter, answerRequest, monitor, aiController.chat);
 
 // Phase two of a two-phase answer (model picks + reasons)
-router.post("/chat/rank", aiChatLimiter, answerRequest, aiController.rankChatTurn);
+router.post("/chat/rank", aiChatLimiter, answerRequest, monitor, aiController.rankChatTurn);
 router.post("/chat/selection", aiChatLimiter, answerRequest, aiController.chatSelection);
 router.post("/chat/feedback", aiChatLimiter, feedback);
 

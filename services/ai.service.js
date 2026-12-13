@@ -1,3 +1,4 @@
+import { searchAi, CHAT_MODEL } from "./aiProvider.js";
 import { embedding, generate } from "./gemini.js";
 import crypto from "crypto";
 import redis from "../utils/redis.js";
@@ -11,7 +12,6 @@ if (!process.env.GEMINI_API_KEY) {
   console.error("Error: GEMINI_API_KEY is missing in .env file");
 }
 
-const CHAT_MODEL = process.env.GEMINI_CHAT_MODEL || "gemini-flash-lite-latest";
 // Circuit breaker
 const circuit = { failures: 0, lastFailure: 0, threshold: 3, resetMs: 60000 };
 
@@ -34,6 +34,7 @@ function recordSuccess() {
 
 const FALLBACK_RESPONSE = {
   structured: {
+    outcome: "unavailable",
     response: {
       summary: "AI assistant is temporarily unavailable. Please use the search bar instead.",
       points: [],
@@ -91,33 +92,6 @@ export async function parseSearchQuery(nlQuery, categories) {
   };
 }
 
-const model = process.env.AI_V2_MODEL || CHAT_MODEL;
-const timeout = Number(process.env.AI_V2_TIMEOUT_MS || 7000);
-function searchAi(progress) {
-  const ai = {
-    trace: crypto.randomUUID(),
-    getSale: getActiveSale,
-    intent: (prompt) => call(prompt, "intent", timeout),
-    answer: (prompt, opts) => call(prompt, "answer", opts?.timeoutMs || timeout, progress),
-    embed: (text) => embedding(text, "RETRIEVAL_QUERY", { timeout, trace: ai.trace }),
-  };
-  async function call(prompt, label, timeout, progress) {
-    const options = { model, label, timeout, progress, trace: ai.trace };
-    const level = process.env.AI_V2_THINKING_LEVEL;
-    const thinkingConfig = model.includes("gemini-2.5")
-      ? { thinkingBudget: 0 }
-      : level
-        ? { thinkingLevel: level.toUpperCase() }
-        : undefined;
-    try {
-      return await generate(prompt, { ...options, thinkingConfig });
-    } catch (error) {
-      if (!thinkingConfig || !/thinking|invalid argument/i.test(error.message)) throw error;
-      return generate(prompt, options);
-    }
-  }
-  return ai;
-}
 // Phase-two state for two-phase answers: the rerank pool, kept in Redis for 10 minutes.
 // The phase-two call may wait longer for the model (AI_V2_RANK_TIMEOUT_MS) because results are already shown.
 const RANK_TTL_S = 600;
@@ -136,7 +110,7 @@ const rankStore = {
 
 /** Phase two of a two-phase answer: model picks and reasons, or null when the token is unknown. */
 export async function rankChat(token, progress) {
-  return rankStoredTurn(token, searchAi(progress), rankStore, {
+  return rankStoredTurn(token, searchAi(progress, getActiveSale), rankStore, {
     timeoutMs: RANK_TIMEOUT_MS,
     sale: await getActiveSale(),
   });
@@ -177,7 +151,7 @@ export async function handleChat(
     const result = await chatTurn(
       message,
       history,
-      searchAi(),
+      searchAi(undefined, getActiveSale),
       twoPhase ? { store: rankStore, sale, preferences } : { sale, preferences }
     );
     recordSuccess();
@@ -187,7 +161,7 @@ export async function handleChat(
       ...(result.rank ? { rank: result.rank } : {}),
     };
   } catch (error) {
-    console.error("Chat error:", error.message);
+    console.error("Chat request failed");
     recordFailure();
     return FALLBACK_RESPONSE;
   }

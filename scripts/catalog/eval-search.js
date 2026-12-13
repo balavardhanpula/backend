@@ -12,7 +12,7 @@ import { hybridSearch, sanitizeIntent, MAX_RESULTS } from "../../services/aiSear
 //
 // Each case in tests/fixtures/catalog-search-eval.json gives a query, the filters the intent
 // step should extract, and the products that count as a correct answer. Prints, per mode:
-//   Recall@4 - share of cases with at least one expected product in the top 4
+//   Hit@4 - share of cases with at least one expected product in the top 4
 //   MRR      - mean of 1 / rank of the first expected product (0 when none in the top 10)
 // Needs MONGO_URI, GEMINI_API_KEY and the Atlas index catalog_v2_vector.
 
@@ -74,7 +74,7 @@ async function main() {
       rr += rank > 0 ? 1 / rank : 0;
       byType[c.type] = byType[c.type] || { n: 0, hits: 0 };
       byType[c.type].n += 1;
-      byType[c.type].hits += hit && c.expected.length ? 1 : 0;
+      byType[c.type].hits += hit ? 1 : 0;
       if (verbose)
         console.log(
           `${mode.padEnd(7)} ${hit ? "✓" : "✗"} rank ${rank || "-"}  ${c.query}  →  ${slugs.slice(0, 4).join(", ")}`
@@ -83,7 +83,7 @@ async function main() {
     rows.push({
       mode,
       meanMs: Math.round((Date.now() - start) / CASES.length),
-      "Recall@4": `${((hits / positives) * 100).toFixed(1)}%`,
+      "Hit@4": `${((hits / positives) * 100).toFixed(1)}%`,
       MRR: (rr / positives).toFixed(3),
       ...Object.fromEntries(Object.entries(byType).map(([t, v]) => [t, `${v.hits}/${v.n}`])),
     });

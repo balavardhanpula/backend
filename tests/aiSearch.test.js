@@ -707,3 +707,13 @@ it("removes only the chosen chip and keeps hard limits", async () => {
     is5G: true,
   });
 });
+
+it("keeps model searches and ingredient names separate from accessory and colour filters", () => {
+  expect(enforceLimits({}, "iPhone 16 under ₹500", [])).toMatchObject({
+    category: "mobiles",
+    maxPrice: 499,
+  });
+  expect(enforceLimits({}, "case for iPhone 16", []).category).toBeUndefined();
+  expect(enforceLimits({}, "green tea toner", []).color).toBeUndefined();
+  expect(enforceLimits({}, "green phone", []).color).toBe("green");
+});

@@ -1,3 +1,4 @@
+import { recordAnswer } from "../services/aiMetrics.js";
 import { issueReceipt } from "../services/aiFeedback.js";
 import { resolveSelection } from "../services/aiSelection.js";
 import { getActiveSale } from "./sale.controller.js";
@@ -45,6 +46,7 @@ export const chat = async (req, res) => {
     });
 
     // 4. Return Result
+    recordAnswer(response);
     if (!response.rank) issueReceipt(res);
     res.json(response);
   } catch (error) {
@@ -79,6 +81,7 @@ export const rankChatTurn = async (req, res) => {
       issueReceipt(res);
       send({ type: "ranking" });
       const result = await rankChat(token, () => send({ type: "validating" }));
+      recordAnswer(result);
       if (result) {
         const { structured, products, reranked, alternatives } = result;
         send({ type: "answer", structured, products, reranked, alternatives });
@@ -86,6 +89,7 @@ export const rankChatTurn = async (req, res) => {
       return res.end();
     }
     const result = await rankChat(token);
+    recordAnswer(result);
     if (!result)
       return res.status(404).json({ error: "This answer has expired. Please ask again." });
     issueReceipt(res);
@@ -96,7 +100,10 @@ export const rankChatTurn = async (req, res) => {
     });
   } catch (error) {
     console.error("Chat rank error:", error.message);
-    if (res.headersSent) return res.end();
+    if (res.headersSent) {
+      recordAnswer({ structured: { outcome: "unavailable" } });
+      return res.end();
+    }
     res.status(503).json({ error: "AI ranking is currently busy." });
   }
 };

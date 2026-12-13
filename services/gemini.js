@@ -1,3 +1,4 @@
+import { attempt, tokens } from "./aiMetrics.js";
 import { requests } from "./aiRequest.js";
 import "dotenv/config";
 import { GoogleGenAI } from "@google/genai";
@@ -66,6 +67,7 @@ export function usage(label, model, meta = {}, started, trace) {
     input != null && output != null && Number.isFinite(a + b) && a >= 0 && b >= 0
       ? (input * a + output * b) / 1e6
       : null;
+  tokens(input, output, usd);
   console.info(
     "[aiUsage]",
     JSON.stringify({ trace, label, model, ms: Date.now() - started, input, output, usd })
@@ -84,6 +86,7 @@ export function embedding(
   const started = Date.now();
   const job = (async () => {
     const api = client || new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    attempt();
     const response = await api.models.embedContent({
       model: config.model,
       contents,
@@ -136,6 +139,7 @@ export async function generate(
   let text = "",
     meta,
     finish;
+  attempt();
   if (progress) {
     for await (const part of await api.models.generateContentStream(request)) {
       if (!text && part.text) progress();

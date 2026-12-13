@@ -1,3 +1,4 @@
+import { failure, startedAt, resume } from "./aiMetrics.js";
 import { cache, digest, vectors as vectorSettings } from "./gemini.js";
 import { reviewEvidence, annotate, priceTradeoff } from "./aiRecommendations.js";
 import {
@@ -215,7 +216,16 @@ export async function hybridSearch(
     tasks.push(
       Promise.resolve()
         .then(() => embed(resolved.query))
-        .then((v) => vectorSearch(v, filters, 60))
+        .catch((error) => {
+          failure("embedding");
+          throw error;
+        })
+        .then((v) =>
+          vectorSearch(v, filters, 60).catch((error) => {
+            failure("vector");
+            throw error;
+          })
+        )
     );
   const wedding =
     resolved.category === "fashion-women" &&
@@ -224,6 +234,7 @@ export async function hybridSearch(
   const keywords = wedding ? resolved.query + " saree lehenga kurta" : resolved.query;
   if (wantKeyword) tasks.push(keywordSearch(keywords, filters, 60));
   const results = await Promise.allSettled(tasks);
+  if (wantKeyword && results.at(-1).status === "rejected") failure("keyword");
   const failed = results.filter((r) => r.status === "rejected");
   if (failed.length === results.length)
     return { products: [], intent: resolved, unavailable: true, counts: { vector: 0, keyword: 0 } };
@@ -351,6 +362,16 @@ export function applyRanking(products, raw) {
       (n) => Number.isInteger(n) && n >= 1 && n <= products.length && !seen.has(n) && seen.add(n)
     )
     .slice(0, MAX_RESULTS);
+  if (
+    picks.some(
+      (n) =>
+        Array.isArray(r.factKeys?.[n]) &&
+        r.factKeys[n].some(
+          (k) => typeof k !== "string" || !Object.hasOwn(productFacts(products[n - 1]), k)
+        )
+    )
+  )
+    failure("validation");
   const noFit = Array.isArray(r.rankedIndexes) && !r.rankedIndexes.length;
   const order = noFit
     ? []
@@ -468,7 +489,7 @@ export async function searchTurn(message, history, ai, sale, { previous, adjuste
     try {
       intent = sanitizeIntent(await ai.intent(intentPrompt(message, history)), message);
     } catch (err) {
-      console.warn("[aiSearch] intent failed, searching the raw message:", err.message);
+      failure("intent");
       intent = sanitizeIntent({}, message);
     }
   } else {
@@ -498,6 +519,7 @@ export async function searchTurn(message, history, ai, sale, { previous, adjuste
     candidates.delete(key);
   }
   const result = await hybridSearch(intent, {
+    mode: ai.retrievalMode,
     embed: (text) => ai.embed(text),
     sale,
     brands,
@@ -547,9 +569,12 @@ export async function rankTurn(
       products,
       await ai.answer(answerPrompt(message, products, history, intent, evidence), { timeoutMs })
     );
+    if (!ranked.noFit && !ranked.reranked) failure("validation");
   } catch {
+    failure("ranking");
     ranked = applyRanking(diversify(products), null);
   }
+
   if (ranked.noFit) return emptyResult(intent);
   const latestSale = ai.getSale ? await ai.getSale() : sale;
   const live = await refresh(
@@ -745,6 +770,7 @@ export async function chatTurn(
     let token = null;
     try {
       token = await store.save({
+        startedAt: startedAt(),
         trace: ai.trace,
         shown: diversify(products).map((p) => String(p._id)),
         message,
@@ -754,7 +780,7 @@ export async function chatTurn(
         intent,
       });
     } catch (err) {
-      console.warn("[aiSearch] could not store the rerank pool, answering inline:", err.message);
+      failure("storage");
     }
     if (token) {
       console.log(
@@ -791,6 +817,7 @@ export async function chatTurn(
 export async function rankStoredTurn(token, ai, store, { timeoutMs, sale = null } = {}) {
   const saved = await store.load(token);
   if (!saved?.pool?.length || !saved.intent) return null;
+  resume(saved.startedAt);
   if (saved.trace) ai.trace = saved.trace;
   const pool = (await refresh(saved.pool, saved.intent, sale)).filter(Boolean);
   if (!pool.length) return emptyResult(saved.intent);

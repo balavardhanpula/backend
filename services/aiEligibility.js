@@ -61,6 +61,15 @@ export function enforceLimits(intent, message, brands) {
     out.shoes = true;
     if (!out.category?.startsWith("fashion-")) out.category = "fashion";
   }
+  // An iPhone model number can otherwise match unrelated products with the same number.
+  if (
+    /\biphone(?:s|\s*\d+\w*)?\b/i.test(text) &&
+    !/\b(?:for|compatible with|like|alternatives? to) (?:an? |my )?iphone|\b(?:cases?|covers?|chargers?|accessories|cables?|protectors?|earbuds?|headphones?)\b/i.test(
+      text
+    )
+  ) {
+    out.category = "mobiles";
+  }
   if (ram) out.minRamGB = Number(ram[1] || ram[2]);
   const battery = text.match(/\b(\d+)\s*mah\b/);
   if (battery) out.minBatteryMah = Number(battery[1]);
@@ -72,7 +81,7 @@ export function enforceLimits(intent, message, brands) {
   const size = text.match(/\bsize\s*(?:uk\s*)?(\d+(?:\.5)?|xs|s|m|l|xl|xxl)\b/);
   if (size) out.size = size[1];
   const color = text
-    .replace(/\bred tape\b/g, "")
+    .replace(/\b(?:red tape|green tea|black rice)\b/g, "")
     .match(
       /\b(black|white|blue|red|green|pink|purple|silver|gold|grey|gray|yellow|orange|brown)\b/
     );

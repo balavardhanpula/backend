@@ -2,13 +2,13 @@ import mongoose from "mongoose";
 import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 
 // A signed receipt identifies an answer without retaining the question, account or products.
-const Feedback = mongoose.model(
+export const Feedback = mongoose.model(
   "AssistantFeedback",
   new mongoose.Schema(
     {
       _id: String,
       helpful: { type: Boolean, required: true },
-      createdAt: { type: Date, default: Date.now },
+      createdAt: { type: Date, default: Date.now, index: true },
     },
     { versionKey: false }
   )

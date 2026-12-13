@@ -323,3 +323,61 @@ it("accepts one anonymous vote per signed answer and rejects forged receipts", a
   const votes = await Promise.all([vote(receipt, true), vote(receipt, false)]);
   expect(votes.map((r) => r.status).sort()).toEqual([201, 409]);
 });
+
+it("limits metrics to settings readers and reports redacted latency, failures and votes", async () => {
+  const { Metric, attempt, tokens, failure, resume } = await import("../services/aiMetrics.js");
+  const { default: User } = await import("../models/User.js");
+  const { token, payload } = await registerAndLogin(request, app);
+  const metrics = (days = 7) =>
+    request(app)
+      .get("/api/ai/metrics?days=" + days)
+      .set("Authorization", "Bearer " + token);
+  expect((await metrics()).status).toBe(403);
+  await User.updateOne(
+    { username: payload.username },
+    { $set: { roles: ["admin"], permissions: { settings: "read" } } }
+  );
+  expect((await metrics(10)).status).toBe(400);
+  handleChatMock.mockImplementationOnce(async () => {
+    attempt();
+    tokens(100, 25, 0.005);
+    failure("vector");
+    return {
+      structured: { response: { summary: "private answer" } },
+      products: [{ sku: "private-sku" }],
+      rank: { token: "secret" },
+    };
+  });
+  await request(app).post("/api/ai/chat").send({ message: "private question" });
+  rankChatMock.mockImplementationOnce(async () => {
+    resume(Date.now() - 1200);
+    attempt();
+    return { structured: { outcome: "matches" }, products: [{}] };
+  });
+  const ranked = await request(app)
+    .post("/api/ai/chat/rank")
+    .send({ token: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" });
+  await request(app)
+    .post("/api/ai/chat/feedback")
+    .send({ receipt: ranked.headers["x-answer-receipt"], helpful: false })
+    .expect(201);
+  handleChatMock.mockResolvedValueOnce({ structured: { outcome: "no_match" }, products: [] });
+  const empty = await request(app).post("/api/ai/chat").send({ message: "unrelated" });
+  await request(app)
+    .post("/api/ai/chat/feedback")
+    .send({ receipt: empty.headers["x-answer-receipt"], helpful: true })
+    .expect(201);
+  await Metric.create({ outcome: "no_match", createdAt: new Date(Date.now() - 9 * 86400000) });
+  const res = await metrics();
+  expect(res.status).toBe(200);
+  expect(res.body).toMatchObject({
+    outcomes: { matches: 1, no_match: 1, initial: 1 },
+    usage: { calls: 2, input: 100, output: 25, usd: 0.005, priced: 1, reported: 1 },
+    first: { samples: 1 },
+    complete: { samples: 2 },
+    feedback: { helpful: 1, unhelpful: 1 },
+    failures: { vector: 1 },
+  });
+  expect(res.body.complete.p95).toBeGreaterThanOrEqual(1200);
+  expect(JSON.stringify(await Metric.find())).not.toMatch(/private|secret|unrelated/);
+});
