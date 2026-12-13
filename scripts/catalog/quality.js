@@ -21,6 +21,8 @@ export const casesFor = (split) =>
     )
   );
 const labels = {
+  chip: "Chip",
+  processor: "Processor",
   ramGB: "RAM (GB)",
   storageGB: "Storage (GB)",
   batteryMah: "Battery (mAh)",
@@ -39,7 +41,8 @@ export function audit(card, doc, f = {}) {
     Object.entries(specs)
       .filter(([, value]) => ["string", "number", "boolean"].includes(typeof value))
       .map(([k, value]) => {
-        const label = labels[k] || k.replace(/([a-z])([A-Z])/g, "$1 $2");
+        const spaced = k.replace(/([a-z])([A-Z])/g, "$1 $2");
+        const label = labels[k] || spaced.charAt(0).toUpperCase() + spaced.slice(1);
         return label + ": " + (value === true ? "Yes" : value === false ? "No" : value);
       })
   );

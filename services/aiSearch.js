@@ -328,6 +328,8 @@ function productFacts(doc) {
 }
 
 const labels = {
+  chip: "Chip",
+  processor: "Processor",
   ramGB: "RAM (GB)",
   storageGB: "Storage (GB)",
   batteryMah: "Battery (mAh)",
@@ -346,7 +348,8 @@ function explain(doc, keys) {
   return (names.length ? names : Object.keys(facts))
     .slice(0, 3)
     .map((k) => {
-      const label = labels[k] || k.replace(/([a-z])([A-Z])/g, "$1 $2");
+      const spaced = k.replace(/([a-z])([A-Z])/g, "$1 $2");
+      const label = labels[k] || spaced.charAt(0).toUpperCase() + spaced.slice(1);
       const value = typeof facts[k] === "boolean" ? (facts[k] ? "Yes" : "No") : facts[k];
       return label + ": " + value;
     })
@@ -632,6 +635,77 @@ export async function rankTurn(
   };
 }
 
+// Words that don't single out one displayed product ("Pro", "5G", "phone").
+const GENERIC_WORDS = new Set(
+  "phone phones mobile mobiles smartphone pro max plus ultra lite mini neo air with and the new edition gen series smart 5g 4g laptop laptops earbuds buds headphones headphone watch tablet fold flip".split(
+    " "
+  )
+);
+const words = (text) =>
+  String(text || "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+
+/**
+ * Displayed products the shopper names ("why cmf over vivo y31"), in the order named.
+ * A name only counts when it singles out one displayed product, so "Samsung" with two
+ * Samsung picks names neither.
+ */
+export function namedPicks(message, shown) {
+  const text = " " + words(message).join(" ") + " ";
+  const tokens = shown.map(
+    ({ title, brand }) =>
+      new Set(
+        [...words(title), ...words(brand)].filter(
+          (w) => !GENERIC_WORDS.has(w) && /[a-z]/.test(w) && (w.length >= 3 || /\d/.test(w))
+        )
+      )
+  );
+  const count = new Map();
+  for (const set of tokens) for (const w of set) count.set(w, (count.get(w) || 0) + 1);
+  return shown
+    .map((item, i) => {
+      let pos = text.indexOf(" " + words(item.title).join(" ") + " ");
+      for (const w of tokens[i]) {
+        const at = count.get(w) === 1 ? text.indexOf(" " + w + " ") : -1;
+        if (at !== -1 && (pos === -1 || at < pos)) pos = at;
+      }
+      return { ...item, pos };
+    })
+    .filter((item) => item.pos !== -1)
+    .sort((a, b) => a.pos - b.pos);
+}
+
+// "Why X over Y", "X or Y?" and "why did you suggest X" ask about the displayed picks,
+// not for a new search filtered to whichever brand was mentioned.
+async function pickQuestion(message, context) {
+  const docs = await CatalogProduct.find(
+    { _id: { $in: context.refs.map((r) => r._id) } },
+    { title: 1, brand: 1 }
+  ).lean();
+  const byId = new Map(docs.map((d) => [String(d._id), d]));
+  const shown = context.refs
+    .filter((ref) => byId.has(ref._id))
+    .map((ref) => ({ ref, title: byId.get(ref._id).title, brand: byId.get(ref._id).brand }));
+  const named = namedPicks(message, shown);
+  const why = /\b(why|how come|reason)\b/i.test(message);
+  if (named.length >= 2) {
+    const question =
+      why || /\?|\b(which|better|vs|versus|over|compare|difference|between|or)\b/i.test(message);
+    if (!question || /\b(show|find|more|other|all|instead)\b/i.test(message)) return null;
+    return {
+      selected: named.slice(0, 4).map((n) => n.ref),
+      explain: why || /\bover\b/i.test(message),
+    };
+  }
+  if (named.length === 1 && why) {
+    const other = shown.find((s) => s.ref !== named[0].ref);
+    return { selected: [named[0].ref, ...(other ? [other.ref] : [])], explain: true };
+  }
+  return null;
+}
+
 /**
  * Full chat turn. `ai` = { intent(prompt) → JSON, answer(prompt, { timeoutMs }) → JSON, embed(text) → vector }.
  *
@@ -663,6 +737,17 @@ export async function chatTurn(
     if (plan.reply.structured.search)
       plan.reply.structured.search = enforceLimits(plan.reply.structured.search, message, []);
     return plan.reply;
+  }
+  if (
+    context?.refs.length &&
+    (plan.refine || !Object.keys(plan).length) &&
+    !/^(?:start over|new search|reset|clear filters)/i.test(message)
+  ) {
+    const asked = await pickQuestion(message, context);
+    if (asked) {
+      delete plan.refine;
+      Object.assign(plan, asked);
+    }
   }
   if (plan.fresh) history = [];
   if (plan.accessory) {
@@ -701,6 +786,19 @@ export async function chatTurn(
       const evidence = await reviewEvidence(docs).catch(() => new Map());
       annotate(cards, docs, context.intent, evidence, {}, [], false);
       if (docs.length === 2) response.points.push(...priceTradeoff(docs, context.intent.query));
+      if (plan.explain && docs.length === 2) {
+        const listed = (d) => context.refs.findIndex((r) => r._id === String(d._id));
+        const [upper, lower] = listed(docs[0]) <= listed(docs[1]) ? docs : [docs[1], docs[0]];
+        response.summary =
+          "I listed " +
+          upper.title +
+          " above " +
+          lower.title +
+          " for this search. Here’s how they compare on verified details.";
+        response.points.push(
+          "The order also reflects how closely each option matched your request, not only these specifications."
+        );
+      }
       return {
         structured: { outcome: "comparison", response, comparison, search: context.intent },
         products: cards,
